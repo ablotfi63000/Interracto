@@ -1,11 +1,24 @@
 import Qr from "./Qr.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase, baseUrl } from "./lib/supabase.js";
+import Login from "./Login.jsx";
 
 const norm = (w) =>
   (w ?? "").toString().trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
 
-export default function Host({ code }) {
+export default function Host(props) {
+  const [me, setMe] = useState(undefined);
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => { setMe(data.session ? data.session.user : null); });
+    const sub = supabase.auth.onAuthStateChange((evt, s) => { setMe(s ? s.user : null); });
+    return () => { sub.data.subscription.unsubscribe(); };
+  }, []);
+  if (me === undefined) return null;
+  if (!me || window.location.hash.includes("type=recovery")) return <Login />;
+  return <HostInner {...props} />;
+}
+
+function HostInner({ code }) {
   const [presId, setPresId] = useState(null);
   const [acts, setActs] = useState([]);
   const [current, setCurrent] = useState(null);

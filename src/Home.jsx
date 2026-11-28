@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./lib/supabase.js";
+import Login from "./Login.jsx";
 
 const fmtDate = (iso) => {
   const d = new Date(iso);
@@ -12,6 +13,12 @@ export default function Home() {
   const [error, setError] = useState("");
   const [recent, setRecent] = useState([]);
   const [ntitle, setNtitle] = useState("");
+  const [me, setMe] = useState(undefined);
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => { setMe(data.session ? data.session.user : null); });
+    const sub = supabase.auth.onAuthStateChange((evt, s) => { setMe(s ? s.user : null); });
+    return () => { sub.data.subscription.unsubscribe(); };
+  }, []);
 
   useEffect(() => {
     supabase
@@ -48,6 +55,8 @@ export default function Home() {
     window.location.hash = "#/" + prefix + "/" + c;
   };
 
+  if (me === undefined) return null;
+  if (!me || window.location.hash.includes("type=recovery")) return <Login />;
   const typed = code.replace(/\D/g, "");
 
   return (
