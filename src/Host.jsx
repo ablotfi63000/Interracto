@@ -21,6 +21,8 @@ export default function Host({ code }) {
   const [board, setBoard] = useState(null);
   const [stats, setStats] = useState(null);
   const [endRecap, setEndRecap] = useState(false);
+  const advFn = useRef(null);
+  const advBusy = useRef(false);
   const [rankData, setRankData] = useState(null);
   const [form, setForm] = useState({
     kind: "poll",
@@ -199,8 +201,11 @@ export default function Host({ code }) {
     setEndRecap(false);
     setPlaying(true);
     let i = 0;
-    const step = async () => {
+    let step = async () => {};
+    let closeQ = () => {};
+    step = async () => {
       if (i >= acts.length) { stopRun(); await showBoard(); await showStats(); setEndRecap(true); setMsg("Defile termine : classement et stats affiches ci-dessous."); return; }
+      advBusy.current = false;
       const a = acts[i];
       await focusActivity(a);
       const oup = await supabase.from("activities").update({ status: "open", revealed: false, opened_at: new Date().toISOString() }).eq("id", a.id);
@@ -209,17 +214,28 @@ export default function Host({ code }) {
         if (oup2.error) { setMsg("Defile : " + oup2.error.message); stopRun(); return; }
         setMsg("Defile : ouverture en version simple (" + oup.error.message + ")");
       }
+      setCurrent((c) => (c && c.id === a.id ? { ...c, status: "open", revealed: false, opened_at: new Date().toISOString() } : c));
       const dur = Math.max(10, a.duration_sec || 30);
-      playTimer.current = setTimeout(() => {
-        setRevealed(true);
-        supabase.from("activities").update({ status: "closed", revealed: true }).eq("id", a.id);
-        i++;
-        playGap.current = setTimeout(step, 7000);
-      }, dur * 1000);
+      playTimer.current = setTimeout(closeQ, dur * 1000);
+    };
+    closeQ = async () => {
+      const a = acts[i];
+      if (a) {
+        const clp = await supabase.from("activities").update({ status: "closed", revealed: true }).eq("id", a.id);
+        if (clp.error) await supabase.from("activities").update({ status: "closed" }).eq("id", a.id);
+      }
+      setRevealed(true);
+      setCurrent((c) => (c && a && c.id === a.id ? { ...c, status: "closed", revealed: true } : c));
+      i++;
+      playGap.current = setTimeout(step, 10000);
+    };
+    advFn.current = () => {
+      if (playTimer.current) { clearTimeout(playTimer.current); playTimer.current = null; }
+      setMsg("Tous les connectes ont repondu : question suivante.");
+      closeQ();
     };
     step();
   }
-
 
   async function focusActivity(a) {
     setEndRecap(false);
@@ -550,7 +566,7 @@ export default function Host({ code }) {
   }
 
   const remaining =
-    current?.kind === "quiz" && current.opened_at
+    current?.kind === "quiz" && current.opened_at && current.status === "open"
       ? Math.max(0, Math.round((new Date(current.opened_at).getTime() + current.duration_sec * 1000 - now) / 1000))
       : null;
 
@@ -562,6 +578,20 @@ export default function Host({ code }) {
       : current
       ? current.options.reduce((s, o) => s + (counts[o.id] ?? 0), 0)
       : 0;
+
+  useEffect(() => {
+    if (!current || current.status !== "open" || online <= 0 || totalVotes < online || advBusy.current) return;
+    advBusy.current = true;
+    if (playing && advFn.current) {
+      advFn.current();
+    } else {
+      setRevealed(true);
+      supabase.from("activities").update({ status: "closed", revealed: true }).eq("id", current.id);
+      setCurrent((c) => (c ? { ...c, status: "closed", revealed: true } : c));
+      setMsg("Tous les connectes ont repondu : question verrouillee.");
+    }
+    setTimeout(() => { advBusy.current = false; }, 8000);
+  }, [playing, current?.id, current?.status, totalVotes, online]);
 
   return (
     <div className="wrap">
