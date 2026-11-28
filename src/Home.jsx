@@ -11,11 +11,12 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [recent, setRecent] = useState([]);
+  const [ntitle, setNtitle] = useState("");
 
   useEffect(() => {
     supabase
       .from("presentations")
-      .select("code, created_at")
+      .select("code, created_at, title")
       .order("created_at", { ascending: false })
       .limit(12)
       .then(({ data, error }) => {
@@ -29,7 +30,7 @@ export default function Home() {
     const newCode = String(Math.floor(100000 + Math.random() * 900000));
     const { error: err } = await supabase
       .from("presentations")
-      .insert({ code: newCode });
+      .insert({ code: newCode, title: ntitle.trim() || null });
     setBusy(false);
     if (err) {
       setError("Création impossible : " + err.message);
@@ -55,6 +56,12 @@ export default function Home() {
         <h1>Interacto <span className="byline">By Dr A. BELHAKEM</span></h1>
         <p className="muted">Sondages, quiz et nuages de mots en direct. Gratuit, sans compte.</p>
 
+        <input
+          className="input"
+          placeholder="Titre de la séance (optionnel)"
+          value={ntitle}
+          onChange={(e) => setNtitle(e.target.value)}
+        />
         <button className="btn primary full" onClick={createSession} disabled={busy}>
           {busy ? "Création..." : "Créer une session présentateur"}
         </button>
@@ -92,6 +99,7 @@ export default function Home() {
             <div key={s.code} className="row spread wrap">
               <div>
                 <span className="recent-code">{s.code.slice(0, 3)} {s.code.slice(3)}</span>
+                {s.title && <p className="muted small"><b>{s.title}</b></p>}
                 {s.created_at && <p className="muted small">{fmtDate(s.created_at)}</p>}
               </div>
                             <div className="row">

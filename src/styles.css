@@ -6,7 +6,7 @@ body {
   background: #020617;
   color: #f1f5f9;
 }
-.wrap { max-width: 900px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
+.wrap { max-width: 100%; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
 .wrap.center { min-height: 100vh; justify-content: center; }
 .wrap.mobile { max-width: 480px; padding-bottom: 80px; }
 .card { background: #0f172a; border: 1px solid #1e293b; border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
