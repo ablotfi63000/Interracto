@@ -232,7 +232,7 @@ export default function Participant({ code }) {
           )}
           <h2>{activity.question}{activity.multi ? " (plusieurs réponses)" : ""}</h2>
           {activity.image_url && <img src={activity.image_url} className="qimg" alt="" />}
-          {activity.explanation && (activity.status === "closed" || answered) && (
+          {activity.explanation && (answered || (activity.status === "closed" && activity.revealed)) && (
             <p className="expl">{activity.explanation}</p>
           )}
           {activity.status === "closed" ? (

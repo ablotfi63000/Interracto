@@ -20,6 +20,7 @@ export default function Host({ code }) {
   const [msg, setMsg] = useState("");
   const [board, setBoard] = useState(null);
   const [stats, setStats] = useState(null);
+  const [endRecap, setEndRecap] = useState(false);
   const [rankData, setRankData] = useState(null);
   const [form, setForm] = useState({
     kind: "poll",
@@ -195,13 +196,19 @@ export default function Host({ code }) {
   async function startRun() {
     if (!acts.length) { setMsg("Aucune question dans la seance."); return; }
     stopRun();
+    setEndRecap(false);
     setPlaying(true);
     let i = 0;
     const step = async () => {
-      if (i >= acts.length) { stopRun(); return; }
+      if (i >= acts.length) { stopRun(); await showBoard(); await showStats(); setEndRecap(true); setMsg("Defile termine : classement et stats affiches ci-dessous."); return; }
       const a = acts[i];
       await focusActivity(a);
-      supabase.from("activities").update({ status: "open", revealed: false, opened_at: new Date().toISOString() }).eq("id", a.id);
+      const oup = await supabase.from("activities").update({ status: "open", revealed: false, opened_at: new Date().toISOString() }).eq("id", a.id);
+      if (oup.error) {
+        const oup2 = await supabase.from("activities").update({ status: "open", opened_at: new Date().toISOString() }).eq("id", a.id);
+        if (oup2.error) { setMsg("Defile : " + oup2.error.message); stopRun(); return; }
+        setMsg("Defile : ouverture en version simple (" + oup.error.message + ")");
+      }
       const dur = Math.max(10, a.duration_sec || 30);
       playTimer.current = setTimeout(() => {
         setRevealed(true);
@@ -213,7 +220,9 @@ export default function Host({ code }) {
     step();
   }
 
+
   async function focusActivity(a) {
+    setEndRecap(false);
     await supabase.from("presentations").update({ current_activity_id: a.id }).eq("id", presId);
     await showActivity(a.id);
   }
@@ -646,7 +655,7 @@ export default function Host({ code }) {
                       <div key={o.id} className="bar-row">
                         <span className="bar-label">{o.label}</span>
                         <div className="bar-track">
-                          <div className={"bar-fill" + (good ? " good" : "")} style={{ width: pct + "%" }} />
+                          <div className={"bar-fill" + (good ? " good" : current.kind === "quiz" ? " bad" : "")} style={{ width: pct + "%" }} />
                         </div>
                         <span className="bar-n">{n} ({pct}%)</span>
                       </div>
@@ -661,6 +670,18 @@ export default function Host({ code }) {
           </>
         ) : (
           <p className="muted big">Créez ou sélectionnez une activité ci-dessous.</p>
+        )}
+        {endRecap && (
+          <div className="recap">
+            <h3>Classement (quiz)</h3>
+            {board && (board.length === 0 ? <p className="muted">Aucune bonne reponse.</p> : board.map(([name, s], i) => (
+              <div key={name} className="row spread"><span>{i + 1}. {name}</span><b>{s}</b></div>
+            )))}
+            <h3>Stats eleves</h3>
+            {stats && (stats.length === 0 ? <p className="muted">Aucune reponse.</p> : stats.map(([name, answered, correct, tot], i) => (
+              <div key={i} className="row spread"><span>{i + 1}. {name}</span><b>{answered}/{acts.length} questions - {correct}/{tot} quiz OK</b></div>
+            )))}
+          </div>
         )}
       </div>
 

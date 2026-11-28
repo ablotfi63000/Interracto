@@ -50,6 +50,9 @@ h1, h2, h3 { margin: 0; }
 .bar-track { flex: 1; height: 28px; background: #1e293b; border-radius: 8px; overflow: hidden; }
 .bar-fill { height: 100%; background: #6366f1; border-radius: 8px; transition: width 0.4s; }
 .bar-fill.good { background: #22c55e; }
+.bar-fill.bad { background: #f9b8a6; }
+.recap { margin-top: 18px; background: rgba(255,255,255,0.06); border-radius: 12px; padding: 12px 16px; text-align: left; }
+.recap h3 { margin: 8px 0 6px; font-size: 18px; }
 .bar-n { width: 90px; text-align: right; font-variant-numeric: tabular-nums; color: #94a3b8; font-size: 14px; }
 .cloud { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; min-height: 160px; margin-top: 16px; line-height: 1.2; font-weight: 700; }
 .option {
