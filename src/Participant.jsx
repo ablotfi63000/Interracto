@@ -5,6 +5,8 @@ const REACTIONS = ["\u{1F44D}", "\u2764\uFE0F", "\u{1F602}", "\u{1F62E}", "\u{1F
 
 export default function Participant({ code }) {
   const [pres, setPres] = useState(null);
+  const [ended, setEnded] = useState(false);
+  const [score, setScore] = useState(null);
   const [activity, setActivity] = useState(null);
   const [options, setOptions] = useState([]);
   const [nickname, setNickname] = useState(() => localStorage.getItem("interacto_name") ?? "");
@@ -30,6 +32,35 @@ export default function Participant({ code }) {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
+  useEffect(() => {
+    if (!ended || !pres) return;
+    let alive = true;
+    (async () => {
+      const { data: acts } = await supabase.from("activities").select("id, kind, multi, correct_id").eq("presentation_id", pres.id);
+      const quizzes = (acts ?? []).filter((a) => a.kind === "quiz");
+      if (!quizzes.length) { if (alive) setScore(null); return; }
+      const ids = quizzes.map((a) => a.id);
+      const { data: opts } = await supabase.from("options").select("id, activity_id, is_correct").in("activity_id", ids);
+      const { data: mine } = await supabase.from("responses").select("activity_id, option_id, option_ids").eq("participant_key", participantKey).in("activity_id", ids);
+      const map = new Map((mine ?? []).map((r) => [r.activity_id, r]));
+      let nbOk = 0; let nbRep = 0;
+      quizzes.forEach((a) => {
+        const r = map.get(a.id);
+        if (!r) return;
+        nbRep++;
+        let good = false;
+        if (a.multi) {
+          const cs = new Set((opts ?? []).filter((o) => o.activity_id === a.id && o.is_correct).map((o) => o.id));
+          good = (r.option_ids ?? []).length === cs.size && (r.option_ids ?? []).every((x) => cs.has(x));
+        } else {
+          good = r.option_id === a.correct_id;
+        }
+        if (good) nbOk++;
+      });
+      if (alive) setScore({ correct: nbOk, total: quizzes.length, answered: nbRep });
+    })();
+    return () => { alive = false; };
+  }, [ended, pres?.id, participantKey]);
 
   useEffect(() => {
     if (!joined) return;
@@ -38,7 +69,7 @@ export default function Participant({ code }) {
     async function load() {
       const { data: p } = await supabase
         .from("presentations")
-        .select("id, current_activity_id")
+        .select("id, current_activity_id, ended")
         .eq("code", code)
         .single();
       if (!alive) return;
@@ -47,6 +78,7 @@ export default function Participant({ code }) {
         return;
       }
       setPres(p);
+      setEnded(!!p.ended);
       if (actIdRef.current !== (p.current_activity_id ?? null)) {
         setAnswered(localStorage.getItem("interacto_rep_" + (p.current_activity_id ?? "")) === "1");
         setWords([]);
@@ -223,9 +255,18 @@ export default function Participant({ code }) {
       </p>
       {error && <p className="error">{error}</p>}
 
-      {!activity && <p className="muted big waiting">En attente du présentateur...</p>}
+      {ended && (
+        <div>
+          <p className="muted big">Seance terminee !</p>
+          <p className="muted">Merci d'avoir participe, {nickname || "cher participant"}.</p>
+          {score && (
+            <p className="muted">Votre score : {score.correct} / {score.total}</p>
+          )}
+        </div>
+      )}
+      {!activity && !ended && <p className="muted big waiting">En attente du présentateur...</p>}
 
-      {activity && (
+      {activity && !ended && (
         <>
           {activity.category && (
             <p className="muted small">Catégorie : {activity.category}</p>

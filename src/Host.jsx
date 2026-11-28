@@ -23,6 +23,7 @@ export default function Host({ code }) {
   const [endRecap, setEndRecap] = useState(false);
   const advFn = useRef(null);
   const advBusy = useRef(false);
+  const playStart = useRef(0);
   const [rankData, setRankData] = useState(null);
   const [form, setForm] = useState({
     kind: "poll",
@@ -193,48 +194,19 @@ export default function Host({ code }) {
     setPlaying(false);
     if (playTimer.current) { clearTimeout(playTimer.current); playTimer.current = null; }
     if (playGap.current) { clearTimeout(playGap.current); playGap.current = null; }
+    if (presId) supabase.from("presentations").update({ defile: false }).eq("id", presId);
   }
 
   async function startRun() {
     if (!acts.length) { setMsg("Aucune question dans la seance."); return; }
-    stopRun();
+    if (playTimer.current) { clearTimeout(playTimer.current); playTimer.current = null; }
+    if (playGap.current) { clearTimeout(playGap.current); playGap.current = null; }
     setEndRecap(false);
+    playStart.current = Date.now();
+    const upd = await supabase.from("presentations").update({ defile: true }).eq("id", presId);
+    if (upd.error) { setMsg("Defile impossible : " + upd.error.message); return; }
     setPlaying(true);
-    let i = 0;
-    let step = async () => {};
-    let closeQ = () => {};
-    step = async () => {
-      if (i >= acts.length) { stopRun(); await showBoard(); await showStats(); setEndRecap(true); setMsg("Defile termine : classement et stats affiches ci-dessous."); return; }
-      advBusy.current = false;
-      const a = acts[i];
-      await focusActivity(a);
-      const oup = await supabase.from("activities").update({ status: "open", revealed: false, opened_at: new Date().toISOString() }).eq("id", a.id);
-      if (oup.error) {
-        const oup2 = await supabase.from("activities").update({ status: "open", opened_at: new Date().toISOString() }).eq("id", a.id);
-        if (oup2.error) { setMsg("Defile : " + oup2.error.message); stopRun(); return; }
-        setMsg("Defile : ouverture en version simple (" + oup.error.message + ")");
-      }
-      setCurrent((c) => (c && c.id === a.id ? { ...c, status: "open", revealed: false, opened_at: new Date().toISOString() } : c));
-      const dur = Math.max(10, a.duration_sec || 30);
-      playTimer.current = setTimeout(closeQ, dur * 1000);
-    };
-    closeQ = async () => {
-      const a = acts[i];
-      if (a) {
-        const clp = await supabase.from("activities").update({ status: "closed", revealed: true }).eq("id", a.id);
-        if (clp.error) await supabase.from("activities").update({ status: "closed" }).eq("id", a.id);
-      }
-      setRevealed(true);
-      setCurrent((c) => (c && a && c.id === a.id ? { ...c, status: "closed", revealed: true } : c));
-      i++;
-      playGap.current = setTimeout(step, 10000);
-    };
-    advFn.current = () => {
-      if (playTimer.current) { clearTimeout(playTimer.current); playTimer.current = null; }
-      setMsg("Tous les connectes ont repondu : question suivante.");
-      closeQ();
-    };
-    step();
+    setMsg("Defile NAS en route : il continue meme en arriere-plan.");
   }
 
   async function focusActivity(a) {
@@ -593,6 +565,65 @@ export default function Host({ code }) {
     setTimeout(() => { advBusy.current = false; }, 8000);
   }, [playing, current?.id, current?.status, totalVotes, online]);
 
+  useEffect(() => {
+    if (!playing || !presId) return;
+    let alive = true;
+    const poll = async () => {
+      const { data: pres } = await supabase.from("presentations").select("current_activity_id, defile, ended").eq("id", presId).single();
+      if (!alive || !pres) return;
+      if (!pres.defile) {
+        if (pres.ended && acts.length) {
+          const last = acts[acts.length - 1];
+          if (!current || current.id !== last.id) {
+            await showActivity(last.id);
+            supabase.from("activities").update({ revealed: true }).eq("id", last.id);
+            setRevealed(true);
+          }
+          await showBoard();
+          await showStats();
+          setEndRecap(true);
+          setMsg("Defile termine : classement et stats affiches ci-dessous.");
+          setPlaying(false);
+          return;
+        }
+        if (current && current.status === "closed" && acts.length && acts[acts.length - 1].id === current.id) {
+          await showBoard();
+          await showStats();
+          setEndRecap(true);
+          setMsg("Defile termine : classement et stats affiches ci-dessous.");
+          setPlaying(false);
+          return;
+        }
+        if (Date.now() - playStart.current > 6000) setPlaying(false);
+        return;
+      }
+      if (pres.current_activity_id && current?.id !== pres.current_activity_id) {
+        await showActivity(pres.current_activity_id);
+        return;
+      }
+      if (!current || current.id !== pres.current_activity_id) return;
+      const { data: act } = await supabase.from("activities").select("status, revealed, opened_at").eq("id", current.id).single();
+      if (!alive || !act) return;
+      if (act.status === "closed" && current.status === "open") {
+        setRevealed(true);
+        setCurrent((c) => (c ? { ...c, status: "closed", revealed: true, opened_at: act.opened_at } : c));
+      }
+      if (act.status === "open" && current.status === "closed") {
+        setCurrent((c) => (c ? { ...c, status: "open", opened_at: act.opened_at } : c));
+      }
+      if (act.status === "closed" && acts.length && acts[acts.length - 1].id === current.id) {
+        setPlaying(false);
+        await showBoard();
+        await showStats();
+        setEndRecap(true);
+        setMsg("Defile termine : classement et stats affiches ci-dessous.");
+      }
+    };
+    poll();
+    const t = setInterval(poll, 2500);
+    return () => { alive = false; clearInterval(t); };
+  }, [playing, presId, current?.id, current?.status, acts.length]);
+
   return (
     <div className="wrap">
       <div className="card">
@@ -626,7 +657,7 @@ export default function Host({ code }) {
       {msg && <p className="error">{msg}</p>}
 
       <div className="card screen" onDoubleClick={(e) => e.currentTarget.classList.toggle("fs")}><div className="credit">Conçu par Dr A. BELHAKEM</div>
-        {current ? (
+        {endRecap ? null : current ? (
           <>
             <div className="row spread wrap">
               <h2>{current.question}{current.multi ? " (plusieurs réponses)" : ""}</h2>
@@ -703,14 +734,17 @@ export default function Host({ code }) {
         )}
         {endRecap && (
           <div className="recap">
-            <h3>Classement (quiz)</h3>
-            {board && (board.length === 0 ? <p className="muted">Aucune bonne reponse.</p> : board.map(([name, s], i) => (
-              <div key={name} className="row spread"><span>{i + 1}. {name}</span><b>{s}</b></div>
-            )))}
-            <h3>Stats eleves</h3>
-            {stats && (stats.length === 0 ? <p className="muted">Aucune reponse.</p> : stats.map(([name, answered, correct, tot], i) => (
-              <div key={i} className="row spread"><span>{i + 1}. {name}</span><b>{answered}/{acts.length} questions - {correct}/{tot} quiz OK</b></div>
-            )))}
+            <h3>Scores finaux par participant (quiz)</h3>
+            {stats && stats.length === 0 && <p className="muted">Aucune reponse.</p>}
+            {stats && stats.length > 0 && stats.map(([name, answered, correct, tot], i) => (
+              <div key={i} className="row spread" style={{ alignItems: "center", gap: "10px", marginBottom: "6px" }}>
+                <span style={{ minWidth: "140px" }}>{i + 1}. {name}</span>
+                <div className="bar-track" style={{ flex: 1 }}>
+                  <div className="bar-fill" style={{ width: Math.round((correct / Math.max(1, tot)) * 100) + "%" }}></div>
+                </div>
+                <b>{correct}/{tot}</b>
+              </div>
+            ))}
           </div>
         )}
       </div>
