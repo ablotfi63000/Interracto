@@ -655,7 +655,6 @@ function HostInner({ code }) {
       ? Object.values(counts).reduce((s, n) => s + n, 0)
       : current?.kind === "rating"
       ? ratings.length
-      : current
       : current?.kind === "rank"
       ? counts[current.options?.[0]?.id] ?? 0
       : current
