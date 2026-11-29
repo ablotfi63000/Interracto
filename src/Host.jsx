@@ -23,6 +23,7 @@ function HostInner({ code }) {
   const [acts, setActs] = useState([]);
   const [current, setCurrent] = useState(null);
   const [counts, setCounts] = useState({});
+  const [forms, setForms] = useState({});
   const [reactions, setReactions] = useState({});
   const [revealed, setRevealed] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -34,6 +35,7 @@ function HostInner({ code }) {
   const [board, setBoard] = useState(null);
   const [stats, setStats] = useState(null);
   const [endRecap, setEndRecap] = useState(false);
+  const [paused, setPaused] = useState(false);
   const advFn = useRef(null);
   const advBusy = useRef(false);
   const playStart = useRef(0);
@@ -63,6 +65,7 @@ function HostInner({ code }) {
     const { data: opts } = await supabase.from("options").select("*").eq("activity_id", activityId).order("position");
     const { data: resps } = await supabase.from("responses").select("*").eq("activity_id", activityId);
     const c = {};
+    const f = {};
     (resps ?? []).forEach((r) => {
       if (r.option_ids?.length) {
         r.option_ids.forEach((oid) => {
@@ -73,9 +76,14 @@ function HostInner({ code }) {
       } else {
         const k = norm(r.word);
         c[k] = (c[k] ?? 0) + 1;
+        f[k] = f[k] || {};
+        f[k][r.word] = (f[k][r.word] ?? 0) + 1;
       }
     });
+    const best = {};
+    Object.entries(f).forEach(([k, m]) => { best[k] = Object.entries(m).sort((x, y) => y[1] - x[1])[0][0]; });
     setCounts(c);
+    setForms(best);
     setCurrent({ ...act, options: opts ?? [] });
   }
 
@@ -175,6 +183,7 @@ function HostInner({ code }) {
             } else {
               const k = norm(r.word);
               setCounts((c) => ({ ...c, [k]: (c[k] ?? 0) + 1 }));
+              setForms((f0) => ({ ...f0, [k]: f0[k] || r.word }));
             }
           }
         }
@@ -207,7 +216,21 @@ function HostInner({ code }) {
     setPlaying(false);
     if (playTimer.current) { clearTimeout(playTimer.current); playTimer.current = null; }
     if (playGap.current) { clearTimeout(playGap.current); playGap.current = null; }
-    if (presId) supabase.from("presentations").update({ defile: false }).eq("id", presId);
+    if (presId) supabase.from("presentations").update({ defile: false, paused: false }).eq("id", presId);
+  }
+
+  async function togglePause() {
+    if (!presId) return;
+    const val = !paused;
+    setPaused(val);
+    const { error } = await supabase.from("presentations").update({ paused: val }).eq("id", presId);
+    if (error) { setPaused(!val); setMsg("Pause impossible : " + error.message); return; }
+    if (!val && current && current.status === "open") {
+      await supabase.from("activities").update({ opened_at: new Date().toISOString() }).eq("id", current.id);
+      setMsg("Reprise : chrono de la question relance.");
+    } else {
+      setMsg(val ? "Defile suspendu." : "Reprise du defile.");
+    }
   }
 
   async function startRun() {
@@ -216,9 +239,10 @@ function HostInner({ code }) {
     if (playGap.current) { clearTimeout(playGap.current); playGap.current = null; }
     setEndRecap(false);
     playStart.current = Date.now();
-    const upd = await supabase.from("presentations").update({ defile: true }).eq("id", presId);
+    const upd = await supabase.from("presentations").update({ defile: true, paused: false }).eq("id", presId);
     if (upd.error) { setMsg("Defile impossible : " + upd.error.message); return; }
     setPlaying(true);
+    setPaused(false);
     setMsg("Defile NAS en route : il continue meme en arriere-plan.");
   }
 
@@ -551,7 +575,7 @@ function HostInner({ code }) {
   }
 
   const remaining =
-    current?.kind === "quiz" && current.opened_at && current.status === "open"
+    current?.opened_at && current?.status === "open"
       ? Math.max(0, Math.round((new Date(current.opened_at).getTime() + current.duration_sec * 1000 - now) / 1000))
       : null;
 
@@ -696,15 +720,16 @@ function HostInner({ code }) {
               </div>
             )}
 
-            {remaining !== null && current.status === "open" && (
-              <p className={"timer" + (remaining <= 5 ? " hot" : "")}>{remaining}s</p>
+            {playing && paused && <p className="pauseribbon">Pause</p>}
+            {remaining !== null && current.status === "open" && !paused && (
+              <p className={"bigtimer" + (remaining <= 5 ? " hot" : "")}>{remaining}s</p>
             )}
 
             {revealed ? (
               current.kind === "cloud" ? (
                 <div className="cloud">
                   {Object.entries(counts).map(([w, n]) => (
-                    <span key={w} style={{ fontSize: (0.9 + n * 0.35) + "rem" }}>{w} </span>
+                    <span key={w} style={{ fontSize: (0.9 + n * 0.35) + "rem" }}>{forms[w] || w} </span>
                   ))}
                   {totalVotes === 0 && <p className="muted">En attente des réponses...</p>}
                 </div>
@@ -799,6 +824,9 @@ function HostInner({ code }) {
           ) : (
             <button className="btn primary" onClick={stopRun}>Stop defilement</button>
            )}
+          {playing && (
+            <button className="btn" onClick={togglePause}>{paused ? "Reprendre" : "Pause"}</button>
+          )}
           <button className="btn" onClick={showBoard}>Classement</button>
           <button className="btn" onClick={showStats}>Stats eleves</button>
           <button className="btn" onClick={exportCSV}>Export CSV</button>

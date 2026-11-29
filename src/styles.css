@@ -64,6 +64,9 @@ h1, h2, h3 { margin: 0; }
 .ok-msg { background: rgba(34, 197, 94, 0.15); border: 1px solid rgba(34, 197, 94, 0.4); color: #86efac; border-radius: 12px; padding: 14px; text-align: center; font-weight: 700; }
 .timer { font-weight: 800; font-size: 18px; color: #fbbf24; }
 .timer.hot { color: #f87171; }
+.bigtimer { position: fixed; top: 1vh; right: 2vw; font-size: 9vw; font-weight: 900; color: #fbbf24; margin: 0; z-index: 60; text-shadow: 0 2px 20px rgba(0,0,0,0.5); }
+.bigtimer.hot { color: #f87171; }
+.pauseribbon { position: fixed; top: 1vh; left: 2vw; font-size: 4vw; font-weight: 900; color: #fbbf24; background: rgba(0,0,0,0.45); padding: 0.5vh 2vw; border-radius: 2vw; z-index: 60; }
 .reaction-bar {
   position: fixed; bottom: 0; left: 0; right: 0; display: flex; justify-content: center; gap: 10px;
   padding: 12px; background: linear-gradient(to top, #020617 70%, transparent);

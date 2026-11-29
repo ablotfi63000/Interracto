@@ -106,8 +106,8 @@ async function main() {
   log("BASE = " + BASE + " / CLE = " + (KEY ? KEY.length + " caracteres" : "MANQUANTE"));
   while (true) {
     try {
-      const list = await jget(BASE + "/rest/v1/presentations?select=id,current_activity_id,defile&defile=eq.true");
-      if (Array.isArray(list)) for (const p of list) await handle(p);
+      const list = await jget(BASE + "/rest/v1/presentations?select=id,current_activity_id,defile,paused&defile=eq.true");
+      if (Array.isArray(list)) for (const p of list) { if (p.paused) continue; await handle(p); }
     } catch (e) {
       log("erreur : " + e.message);
     }
