@@ -681,6 +681,45 @@ function HostInner({ code }) {
       } catch (e) {}
     }
   }, [playing, totalVotes, online, current?.id, current?.status]);
+  const [music, setMusic] = useState(false);
+  const musicRef = useRef(null);
+  const MUSIC_NOTES = [261.63, 329.63, 392.0, 523.25, 392.0, 329.63, 293.66, 349.23, 440.0, 587.33, 440.0, 349.23, 261.63, 329.63, 392.0, 523.25, 659.25, 523.25, 392.0, 329.63];
+  const toggleMusic = () => {
+    if (musicRef.current) {
+      clearInterval(musicRef.current.t);
+      try { musicRef.current.c.close(); } catch (e) {}
+      musicRef.current = null;
+      setMusic(false);
+      return;
+    }
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const c = new AC();
+      let i = 0;
+      const playNote = () => {
+        const f = MUSIC_NOTES[i % MUSIC_NOTES.length];
+        i++;
+        const o = c.createOscillator();
+        const g = c.createGain();
+        o.type = "triangle";
+        o.connect(g); g.connect(c.destination);
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.07, c.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.22);
+        o.start(); o.stop(c.currentTime + 0.22);
+      };
+      playNote();
+      const t = setInterval(playNote, 240);
+      musicRef.current = { c, t };
+      setMusic(true);
+    } catch (e) { setMsg("Audio indisponible"); }
+  };
+  useEffect(() => {
+    return () => {
+      if (musicRef.current) { clearInterval(musicRef.current.t); try { musicRef.current.c.close(); } catch (e) {} }
+    };
+  }, []);
+
 
   useEffect(() => {
     if (!current || current.status !== "open" || online <= 0 || totalVotes < online || advBusy.current) return;
@@ -991,6 +1030,7 @@ function HostInner({ code }) {
               ))}
             </div>
           )}
+          <button className="btn" onClick={toggleMusic}>{music ? "Stop musique" : "Musique"}</button>
           <button className="btn" onClick={showBoard}>Classement</button>
           <button className="btn" onClick={showStats}>Stats eleves</button>
           <button className="btn" onClick={exportCSV}>Export CSV</button>
