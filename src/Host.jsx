@@ -558,6 +558,12 @@ function HostInner({ code }) {
     w.document.close();
   }
 
+  const mergeKey = (r) => {
+    let t = norm(r.nickname || "");
+    while (t.length > 1 && t.charCodeAt(t.length - 1) >= 48 && t.charCodeAt(t.length - 1) <= 57) t = t.slice(0, -1).trim();
+    return t || r.participant_key || String(r.id);
+  };
+  const pcol = (nm) => WCOL[(nm || "").split("").reduce((s2, ch) => s2 + ch.charCodeAt(0), 0) % WCOL.length];
   async function showStats() {
     if (!acts.length) { setMsg("Aucune question dans la seance."); return; }
     setEndRecap(true);
@@ -572,7 +578,7 @@ function HostInner({ code }) {
     (resps ?? []).forEach((r) => {
       const a = actById.get(r.activity_id);
       if (!a) return;
-      const key = r.participant_key || r.id;
+      const key = mergeKey(r);
       const dedup = key + "|" + r.activity_id;
       if (seen.has(dedup)) return;
       seen.add(dedup);
@@ -624,7 +630,7 @@ function HostInner({ code }) {
         .map(([k, p]) => [parseInt(k, 10), p.nb, p.correct, tot])
     );
     const pp = acts.map((a) => {
-      const n = new Set((resps ?? []).filter((r) => r.activity_id === a.id).map((r) => r.participant_key || String(r.id))).size;
+      const n = new Set((resps ?? []).filter((r) => r.activity_id === a.id).map((r) => mergeKey(r))).size;
       return [a.question, n];
     });
     const maxp = Math.max(1, ...(pp.map((x) => x[1])));
@@ -639,6 +645,7 @@ function HostInner({ code }) {
     const { data: resps } = await supabase.from("responses").select("*").in("activity_id", ids);
     const actById = new Map(quizzes.map((a) => [a.id, a]));
     const scores = new Map();
+    const bdisp = new Map();
     (resps ?? []).forEach((r) => {
       const a = actById.get(r.activity_id);
       if (!a) return;
@@ -652,10 +659,12 @@ function HostInner({ code }) {
         ok = r.option_id === a.correct_id;
       }
       if (!ok) return;
+      const k = mergeKey(r);
       const name = (r.nickname || r.participant_key).slice(0, 20);
-      scores.set(name, (scores.get(name) ?? 0) + 1);
+      if (!bdisp.has(k)) bdisp.set(k, name);
+      scores.set(k, (scores.get(k) ?? 0) + 1);
     });
-    setBoard([...scores.entries()].sort((x, y) => y[1] - x[1]).slice(0, 10));
+    setBoard([...scores.entries()].sort((x, y) => y[1] - x[1]).slice(0, 10).map(([k, n]) => [bdisp.get(k) || k, n]));
   }
 
   const remaining =
@@ -694,7 +703,31 @@ function HostInner({ code }) {
       } catch (e) {}
     }
   }, [playing, totalVotes, online, current?.id, current?.status]);
-  const [music, setMusic] = useState(false);
+    const dingRef = useRef(null);
+  const playOnce = (notes, wave, gain) => {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const c = new AC();
+      notes.forEach((f, i) => {
+        if (!f) return;
+        const t = i * 0.15;
+        const o = c.createOscillator();
+        const g = c.createGain();
+        o.type = wave;
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(gain, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+        o.connect(g); g.connect(c.destination);
+        o.start(t); o.stop(t + 0.14);
+      });
+      setTimeout(() => { try { c.close(); } catch (e) {} }, notes.length * 150 + 400);
+    } catch (e) {}
+  };
+  const J_DEBUT = [523.25, 659.25, 783.99, 1046.5, 0, 783.99, 1046.5];
+  const J_REFLEXION = [196, 0, 196, 0, 196, 0, 196, 0, 196];
+  const J_REPONSE = [880, 1108.73, 1318.51, 1318.51, 1760, 0, 1318.51];
+const [music, setMusic] = useState(false);
   const musicRef = useRef(null);
   const MUSIC_NOTES = [261.63, 329.63, 392.0, 523.25, 392.0, 329.63, 293.66, 349.23, 440.0, 587.33, 440.0, 349.23, 261.63, 329.63, 392.0, 523.25, 659.25, 523.25, 392.0, 329.63];
   const toggleMusic = () => {
@@ -737,6 +770,10 @@ function HostInner({ code }) {
   useEffect(() => {
     if (!current || current.status !== "open" || online <= 0 || totalVotes < online || advBusy.current) return;
     advBusy.current = true;
+    if (current && current.kind && String(current.kind).indexOf("quiz") === 0 && dingRef.current !== current.id) {
+      dingRef.current = current.id;
+      playOnce(J_REPONSE, "triangle", 0.1);
+    }
     if (playing && advFn.current) {
       advFn.current();
     } else {
@@ -981,9 +1018,9 @@ function HostInner({ code }) {
             {stats && stats.length === 0 && <p className="muted">Aucune reponse.</p>}
             {stats && stats.length > 0 && stats.map(([name, answered, correct, tot], i) => (
               <div key={i} className="row spread" style={{ alignItems: "center", gap: "10px", marginBottom: "6px" }}>
-                <span style={{ minWidth: "140px" }}>{i + 1}. {name}</span>
+                <span style={{ minWidth: "140px", color: pcol(name), fontWeight: 700 }}>{i + 1}. {name}</span>
                 <div className="bar-track" style={{ flex: 1 }}>
-                  <div className="bar-fill" style={{ width: Math.round((correct / Math.max(1, tot)) * 100) + "%" }}></div>
+                  <div className="bar-fill" style={{ width: Math.round((correct / Math.max(1, tot)) * 100) + "%", background: pcol(name) }}></div>
                 </div>
                 <b>{correct}/{tot}</b>
               </div>
@@ -1044,6 +1081,9 @@ function HostInner({ code }) {
             </div>
           )}
           <button className="btn" onClick={toggleMusic}>{music ? "Stop musique" : "Musique"}</button>
+          <button className="btn slim" onClick={() => playOnce(J_DEBUT, "triangle", 0.12)}>Debut</button>
+          <button className="btn slim" onClick={() => playOnce(J_REFLEXION, "sine", 0.14)}>Reflexion</button>
+          <button className="btn slim" onClick={() => playOnce(J_REPONSE, "triangle", 0.12)}>Reponse</button>
           <button className="btn" onClick={showBoard}>Classement</button>
           <button className="btn" onClick={showStats}>Stats eleves</button>
           <button className="btn" onClick={exportCSV}>Export CSV</button>
@@ -1072,7 +1112,7 @@ function HostInner({ code }) {
           ) : (
             board.map(([name, s], i) => (
               <div key={name} className="row spread">
-                <span>{i + 1}. {name}</span>
+                <span style={{ color: pcol(name), fontWeight: 700 }}>{i + 1}. {name}</span>
                 <b>{s}</b>
               </div>
             ))
@@ -1088,7 +1128,7 @@ function HostInner({ code }) {
           ) : (
             stats.map(([name, answered, correct, tot], i) => (
               <div key={i} className="row spread">
-                <span>{i + 1}. {name}</span>
+                <span style={{ color: pcol(name), fontWeight: 700 }}>{i + 1}. {name}</span>
                 <b>{answered}/{acts.length} questions - {correct}/{tot} quiz OK</b>
               </div>
             ))

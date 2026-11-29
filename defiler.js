@@ -28,15 +28,19 @@ async function closeQ(pId, id, idx, raison) {
   log("seance " + pId + " : question " + (idx + 1) + " fermee (" + raison + ")");
 }
 async function tousRepondu(acts, cur) {
-  const ids = acts.map((a) => a.id).join(",");
   const resp = await jget(BASE + "/rest/v1/responses?select=participant_key&activity_id=eq." + cur.id);
   if (!Array.isArray(resp)) return false;
   const curSet = new Set(resp.map((r) => r.participant_key));
   if (curSet.size === 0) return false;
-  const all = await jget(BASE + "/rest/v1/responses?select=participant_key&activity_id=in.(" + ids + ")");
-  if (!Array.isArray(all) || all.length === 0) return curSet.size > 0;
-  const allSet = new Set(all.map((r) => r.participant_key));
-  return curSet.size >= allSet.size;
+  const idx = acts.findIndex((a) => a.id === cur.id);
+  for (let j = idx - 1; j >= 0; j--) {
+    const prev = await jget(BASE + "/rest/v1/responses?select=participant_key&activity_id=eq." + acts[j].id);
+    if (!Array.isArray(prev) || prev.length === 0) continue;
+    const prevSet = new Set(prev.map((r) => r.participant_key));
+    for (const k of prevSet) { if (!curSet.has(k)) return false; }
+    return true;
+  }
+  return true;
 }
 async function handle(p) {
   const acts = await jget(BASE + "/rest/v1/activities?select=id,status,opened_at,duration_sec&presentation_id=eq." + p.id + "&order=position.asc");
@@ -102,7 +106,7 @@ async function handle(p) {
   }
 }
 async function main() {
-  log("defiler NAS v6 demarre");
+  log("defiler NAS v7 demarre");
   log("BASE = " + BASE + " / CLE = " + (KEY ? KEY.length + " caracteres" : "MANQUANTE"));
   while (true) {
     try {
