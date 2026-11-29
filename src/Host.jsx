@@ -24,6 +24,8 @@ function HostInner({ code }) {
   const [current, setCurrent] = useState(null);
   const [counts, setCounts] = useState({});
   const [forms, setForms] = useState({});
+  const [tcol, setTcol] = useState({});
+  const TCOL = ["#ef4444", "#3b82f6", "#22c55e", "#f59e0b", "#8b5cf6", "#ec4899", "#14b8a6", "#6b7280"];
   const [reactions, setReactions] = useState({});
   const [revealed, setRevealed] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -34,6 +36,7 @@ function HostInner({ code }) {
   const [msg, setMsg] = useState("");
   const [board, setBoard] = useState(null);
   const [stats, setStats] = useState(null);
+  const [tstats, setTstats] = useState(null);
   const [endRecap, setEndRecap] = useState(false);
   const [paused, setPaused] = useState(false);
   const advFn = useRef(null);
@@ -66,6 +69,7 @@ function HostInner({ code }) {
     const { data: resps } = await supabase.from("responses").select("*").eq("activity_id", activityId);
     const c = {};
     const f = {};
+    const tw = {};
     (resps ?? []).forEach((r) => {
       if (r.option_ids?.length) {
         r.option_ids.forEach((oid) => {
@@ -78,12 +82,17 @@ function HostInner({ code }) {
         c[k] = (c[k] ?? 0) + 1;
         f[k] = f[k] || {};
         f[k][r.word] = (f[k][r.word] ?? 0) + 1;
+        tw[k] = tw[k] || {};
+        tw[k][String(r.team || 0)] = (tw[k][String(r.team || 0)] ?? 0) + 1;
       }
     });
     const best = {};
     Object.entries(f).forEach(([k, m]) => { best[k] = Object.entries(m).sort((x, y) => y[1] - x[1])[0][0]; });
+    const tbest = {};
+    Object.entries(tw).forEach(([k, m]) => { tbest[k] = Object.entries(m).sort((x, y) => y[1] - x[1])[0][0]; });
     setCounts(c);
     setForms(best);
+    setTcol(tbest);
     setCurrent({ ...act, options: opts ?? [] });
   }
 
@@ -184,6 +193,7 @@ function HostInner({ code }) {
               const k = norm(r.word);
               setCounts((c) => ({ ...c, [k]: (c[k] ?? 0) + 1 }));
               setForms((f0) => ({ ...f0, [k]: f0[k] || r.word }));
+              if (r.team) setTcol((tc) => ({ ...tc, [k]: tc[k] || String(r.team) }));
             }
           }
         }
@@ -545,6 +555,31 @@ function HostInner({ code }) {
         .slice(0, 20)
         .map((p) => [p.name, p.answered, p.correct, tot])
     );
+    const tm = new Map();
+    (resps ?? []).forEach((r) => {
+      const a = actById.get(r.activity_id);
+      if (!a || !r.team || a.kind !== "quiz") return;
+      const tk = String(r.team);
+      const dedup = tk + "|" + r.activity_id;
+      if (seen.has(dedup)) return;
+      seen.add(dedup);
+      const p = tm.get(tk) || { correct: 0, nb: 0 };
+      let ok = false;
+      if (a.multi) {
+        const correctSet = new Set((allOpts ?? []).filter((o) => o.activity_id === a.id && o.is_correct).map((o) => o.id));
+        ok = r.option_ids?.length === correctSet.size && r.option_ids.every((x) => correctSet.has(x));
+      } else {
+        ok = r.option_id === a.correct_id;
+      }
+      if (ok) p.correct++;
+      p.nb++;
+      tm.set(tk, p);
+    });
+    setTstats(
+      [...tm.entries()]
+        .sort((x, y) => y[1].correct - x[1].correct)
+        .map(([k, p]) => [parseInt(k, 10), p.nb, p.correct, tot])
+    );
   }
 
   async function showBoard() {
@@ -729,7 +764,7 @@ function HostInner({ code }) {
               current.kind === "cloud" ? (
                 <div className="cloud">
                   {Object.entries(counts).map(([w, n]) => (
-                    <span key={w} style={{ fontSize: (0.9 + n * 0.35) + "rem" }}>{forms[w] || w} </span>
+                    <span key={w} style={{ fontSize: (0.9 + n * 0.35) + "rem", color: TCOL[(parseInt(tcol[w], 10) || 0) - 1] || undefined }}>{forms[w] || w} </span>
                   ))}
                   {totalVotes === 0 && <p className="muted">En attente des réponses...</p>}
                 </div>
@@ -773,6 +808,20 @@ function HostInner({ code }) {
         {endRecap && (
           <div className="recap">
             <h3>Scores finaux par participant (quiz)</h3>
+            {tstats && tstats.length > 0 && (
+              <div>
+                <h3 style={{ marginTop: "8px" }}>Scores par equipe</h3>
+                {tstats.map(([t, nb, correct, tot], i) => (
+                  <div key={i} className="row spread" style={{ alignItems: "center", gap: "10px", marginBottom: "6px" }}>
+                    <span style={{ minWidth: "140px", color: TCOL[t - 1], fontWeight: 700 }}>Equipe {t} ({nb} rep.)</span>
+                    <div className="bar-track" style={{ flex: 1 }}>
+                      <div className="bar-fill" style={{ width: Math.round((correct / Math.max(1, tot)) * 100) + "%", background: TCOL[t - 1] }}></div>
+                    </div>
+                    <b>{correct}/{tot}</b>
+                  </div>
+                ))}
+              </div>
+            )}
             {stats && stats.length === 0 && <p className="muted">Aucune reponse.</p>}
             {stats && stats.length > 0 && stats.map(([name, answered, correct, tot], i) => (
               <div key={i} className="row spread" style={{ alignItems: "center", gap: "10px", marginBottom: "6px" }}>

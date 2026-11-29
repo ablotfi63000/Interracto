@@ -10,6 +10,11 @@ export default function Participant({ code }) {
   const [activity, setActivity] = useState(null);
   const [options, setOptions] = useState([]);
   const [nickname, setNickname] = useState(() => localStorage.getItem("interacto_name") ?? "");
+  const [team, setTeam] = useState(() => {
+    const t = localStorage.getItem("interacto_team_" + code);
+    return t ? parseInt(t, 10) : null;
+  });
+  const TCOLP = ["#ef4444", "#3b82f6", "#22c55e", "#f59e0b", "#8b5cf6", "#ec4899", "#14b8a6", "#6b7280"];
   const [joined, setJoined] = useState(false);
   const [answered, setAnswered] = useState(false);
   const [words, setWords] = useState([]);
@@ -69,7 +74,7 @@ export default function Participant({ code }) {
     async function load() {
       const { data: p } = await supabase
         .from("presentations")
-        .select("id, current_activity_id, ended")
+        .select("id, current_activity_id, ended, teams")
         .eq("code", code)
         .single();
       if (!alive) return;
@@ -163,7 +168,7 @@ export default function Participant({ code }) {
   const vote = async (option) => {
     if (answered || locked) return;
     const { error: err } = await supabase.from("responses").upsert(
-            { activity_id: activity.id, option_id: option.id, participant_key: participantKey, nickname: nickname || null },
+            { activity_id: activity.id, option_id: option.id, participant_key: participantKey, nickname: nickname || null, team: team },
       { onConflict: "activity_id,participant_key" }
     );
     if (err) {
@@ -191,7 +196,7 @@ export default function Participant({ code }) {
   const [corrOn, setCorrOn] = useState(false); useEffect(() => { if (!answered || activity?.kind !== "rank") return; const check = async () => { const { data: a } = await supabase.from("activities").select("revealed").eq("id", activity.id).single(); setCorrOn(!!a?.revealed); }; check(); const t = setInterval(check, 2000); return () => clearInterval(t); }, [answered, activity?.id, activity?.kind]); const sendMulti = async () => {
     if (!picked.length || answered || locked) return;
     const { error: err } = await supabase.from("responses").upsert(
-            { activity_id: activity.id, option_ids: picked, participant_key: participantKey, nickname: nickname || null },
+            { activity_id: activity.id, option_ids: picked, participant_key: participantKey, nickname: nickname || null, team: team },
       { onConflict: "activity_id,participant_key" }
     );
     if (err) {
@@ -205,7 +210,7 @@ export default function Participant({ code }) {
     const w = word.trim().toLowerCase();
     if (!w || answered || locked) return;
     const { error: err } = await supabase.from("responses").upsert(
-            { activity_id: activity.id, word: w, participant_key: participantKey, nickname: nickname || null },
+            { activity_id: activity.id, word: w, participant_key: participantKey, nickname: nickname || null, team: team },
       { onConflict: "activity_id,participant_key" }
     );
     if (err) {
@@ -248,10 +253,28 @@ export default function Participant({ code }) {
     );
   }
 
+  if (joined && pres?.teams > 0 && !team) {
+    return (
+      <div className="wrap center">
+        <div className="card narrow">
+          <h1>Choisissez votre equipe</h1>
+          <p className="muted">Session {code}</p>
+          <div className="row gap wrap" style={{ justifyContent: "center" }}>
+            {Array.from({ length: pres.teams }, (_, i) => i + 1).map((t) => (
+              <button key={t} className="btn slim" style={{ background: TCOLP[t - 1], color: "#fff", fontSize: "20px", padding: "16px 24px", borderRadius: "14px" }} onClick={() => { localStorage.setItem("interacto_team_" + code, String(t)); setTeam(t); }}>
+                Equipe {t}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="wrap mobile">
       <p className="muted small">
-        {code.slice(0, 3)} {code.slice(3)} {nickname ? "- " + nickname : ""}
+        {code.slice(0, 3)} {code.slice(3)} {nickname ? "- " + nickname : ""} {team ? <span style={{ color: TCOLP[team - 1], fontWeight: 800 }}>[Equipe {team}]</span> : null}
       </p>
       {error && <p className="error">{error}</p>}
 

@@ -13,6 +13,7 @@ export default function Home() {
   const [error, setError] = useState("");
   const [recent, setRecent] = useState([]);
   const [ntitle, setNtitle] = useState("");
+  const [nteams, setNteams] = useState("");
   const [me, setMe] = useState(undefined);
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setMe(data.session ? data.session.user : null); });
@@ -37,7 +38,7 @@ export default function Home() {
     const newCode = String(Math.floor(100000 + Math.random() * 900000));
     const { error: err } = await supabase
       .from("presentations")
-      .insert({ code: newCode, title: ntitle.trim() || null });
+      .insert({ code: newCode, title: ntitle.trim() || null, teams: Math.min(8, Math.max(0, parseInt(nteams, 10) || 0)) });
     setBusy(false);
     if (err) {
       setError("Création impossible : " + err.message);
@@ -70,6 +71,12 @@ export default function Home() {
           placeholder="Titre de la séance (optionnel)"
           value={ntitle}
           onChange={(e) => setNtitle(e.target.value)}
+        />
+        <input
+          className="input"
+          placeholder="Nombre d equipes (optionnel, 2 a 8)"
+          value={nteams}
+          onChange={(e) => setNteams(e.target.value.replace(/\D/g, "").slice(0, 1))}
         />
         <button className="btn primary full" onClick={createSession} disabled={busy}>
           {busy ? "Création..." : "Créer une session présentateur"}
