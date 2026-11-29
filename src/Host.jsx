@@ -244,6 +244,23 @@ function HostInner({ code }) {
     }
   }
 
+  async function navRun(dir) {
+    if (!playing || !current) return;
+    const idx = acts.findIndex((a) => a.id === current.id);
+    const tgt = acts[idx + dir];
+    if (!tgt) { setMsg(dir < 0 ? "Premiere question du defile." : "Derniere question du defile."); return; }
+    await supabase.from("activities").update({ status: "closed" }).eq("id", current.id);
+    await supabase.from("activities").update({ status: "open", opened_at: new Date().toISOString() }).eq("id", tgt.id);
+    await supabase.from("presentations").update({ current_activity_id: tgt.id }).eq("id", presId);
+    setMsg("Question " + (idx + dir + 1) + " / " + acts.length);
+  }
+
+  async function setDur(s) {
+    if (!current || current.status !== "open") return;
+    await supabase.from("activities").update({ duration_sec: s, opened_at: new Date().toISOString() }).eq("id", current.id);
+    setCurrent((c) => (c ? { ...c, duration_sec: s, opened_at: new Date().toISOString() } : c));
+  }
+
   async function startRun() {
     if (!acts.length) { setMsg("Aucune question dans la seance."); return; }
     if (playTimer.current) { clearTimeout(playTimer.current); playTimer.current = null; }
@@ -631,6 +648,27 @@ function HostInner({ code }) {
       ? current.options.reduce((s, o) => s + (counts[o.id] ?? 0), 0)
       : 0;
 
+  const beepRef = useRef(0);
+  useEffect(() => {
+    if (!playing || !current || current.status !== "open" || !online || online < 1) return;
+    if (totalVotes >= online && beepRef.current !== current.id) {
+      beepRef.current = current.id;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AC();
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.frequency.value = 880;
+        g.gain.setValueAtTime(0.15, ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+        o.start();
+        o.stop(ctx.currentTime + 0.4);
+      } catch (e) {}
+    }
+  }, [playing, totalVotes, online, current?.id, current?.status]);
+
   useEffect(() => {
     if (!current || current.status !== "open" || online <= 0 || totalVotes < online || advBusy.current) return;
     advBusy.current = true;
@@ -896,7 +934,18 @@ function HostInner({ code }) {
             <button className="btn primary" onClick={stopRun}>Stop defilement</button>
            )}
           {playing && (
-            <button className="btn" onClick={togglePause}>{paused ? "Reprendre" : "Pause"}</button>
+            <>
+              <button className="btn" onClick={() => navRun(-1)}>←</button>
+              <button className="btn" onClick={togglePause}>{paused ? "Reprendre" : "Pause"}</button>
+              <button className="btn" onClick={() => navRun(1)}>→</button>
+            </>
+          )}
+          {current?.status === "open" && (
+            <div className="row gap">
+              {[15, 30, 60].map((s) => (
+                <button key={s} className={"btn slim" + (current.duration_sec === s ? " primary" : "")} onClick={() => setDur(s)}>{s}s</button>
+              ))}
+            </div>
           )}
           <button className="btn" onClick={showBoard}>Classement</button>
           <button className="btn" onClick={showStats}>Stats eleves</button>
