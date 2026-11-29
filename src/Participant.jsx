@@ -74,7 +74,7 @@ export default function Participant({ code }) {
     async function load() {
       const { data: p } = await supabase
         .from("presentations")
-        .select("id, current_activity_id, ended, teams")
+        .select("id, current_activity_id, ended, teams, title")
         .eq("code", code)
         .single();
       if (!alive) return;
@@ -287,7 +287,13 @@ export default function Participant({ code }) {
           )}
         </div>
       )}
-      {!activity && !ended && <p className="muted big waiting">En attente du présentateur...</p>}
+      {!activity && !ended && (
+        <div>
+          {pres?.title && <p className="muted small">{pres.title}</p>}
+          <p className="muted big waiting">En attente du présentateur...</p>
+          {team && <p style={{ color: TCOLP[team - 1], fontWeight: 800, fontSize: "20px" }}>Equipe {team}</p>}
+        </div>
+      )}
 
       {activity && !ended && (
         <>

@@ -51,6 +51,42 @@ export default function Home() {
     await supabase.from("presentations").delete().eq("code", c);
     setRecent((r) => r.filter((s) => s.code !== c));
   };
+  const duplicateSession = async (c) => {
+    setBusy(true);
+    setError("");
+    const { data: pres } = await supabase.from("presentations").select("id, title, teams").eq("code", c).single();
+    if (!pres) { setBusy(false); setError("Session introuvable."); return; }
+    const newCode = String(Math.floor(100000 + Math.random() * 900000));
+    const { data: np } = await supabase.from("presentations").insert({ code: newCode, title: pres.title, teams: pres.teams ?? 0 }).select().single();
+    if (!np) { setBusy(false); setError("Duplication impossible."); return; }
+    const { data: acts } = await supabase.from("activities").select("*").eq("presentation_id", pres.id).order("position");
+    for (const a of acts ?? []) {
+      const { data: na } = await supabase.from("activities").insert({
+        presentation_id: np.id,
+        kind: a.kind,
+        question: a.question,
+        category: a.category ?? null,
+        multi: a.multi ?? false,
+        duration_sec: a.duration_sec,
+        position: a.position,
+        status: "closed",
+        image_url: a.image_url ?? null,
+        explanation: a.explanation ?? null
+      }).select().single();
+      if (!na) continue;
+      const { data: opts } = await supabase.from("options").select("*").eq("activity_id", a.id).order("position");
+      if (opts?.length) {
+        const { data: no } = await supabase.from("options").insert(opts.map((o) => ({ activity_id: na.id, label: o.label, position: o.position, is_correct: o.is_correct ?? false }))).select();
+        if (!a.multi && a.correct_id && no) {
+          const src = opts.find((x) => x.id === a.correct_id);
+          const good = src ? no.find((x) => x.label === src.label) : null;
+          if (good) await supabase.from("activities").update({ correct_id: good.id }).eq("id", na.id);
+        }
+      }
+    }
+    setBusy(false);
+    goTo("host", newCode);
+  };
 
   const goTo = (prefix, c) => {
     window.location.hash = "#/" + prefix + "/" + c;
@@ -122,6 +158,7 @@ export default function Home() {
                             <div className="row">
                 <button className="btn slim" onClick={() => goTo("host", s.code)}>Présentateur</button>
                 <button className="btn slim" onClick={() => goTo("j", s.code)}>Rejoindre</button>
+                <button className="btn slim" onClick={() => duplicateSession(s.code)} disabled={busy}>Dupliquer</button>
                 <button className="btn slim" onClick={() => removeSession(s.code)}>Supprimer</button>
               </div>
                 

@@ -37,6 +37,7 @@ function HostInner({ code }) {
   const [board, setBoard] = useState(null);
   const [stats, setStats] = useState(null);
   const [tstats, setTstats] = useState(null);
+  const [pstats, setPstats] = useState(null);
   const [endRecap, setEndRecap] = useState(false);
   const [paused, setPaused] = useState(false);
   const advFn = useRef(null);
@@ -518,6 +519,7 @@ function HostInner({ code }) {
 
   async function showStats() {
     if (!acts.length) { setMsg("Aucune question dans la seance."); return; }
+    setEndRecap(true);
     const ids = acts.map((a) => a.id);
     const quizzes = acts.filter((a) => a.kind === "quiz");
     const quizIds = quizzes.map((a) => a.id);
@@ -580,6 +582,12 @@ function HostInner({ code }) {
         .sort((x, y) => y[1].correct - x[1].correct)
         .map(([k, p]) => [parseInt(k, 10), p.nb, p.correct, tot])
     );
+    const pp = acts.map((a) => {
+      const n = new Set((resps ?? []).filter((r) => r.activity_id === a.id).map((r) => r.participant_key || String(r.id))).size;
+      return [a.question, n];
+    });
+    const maxp = Math.max(1, ...(pp.map((x) => x[1])));
+    setPstats([pp, maxp]);
   }
 
   async function showBoard() {
@@ -818,6 +826,20 @@ function HostInner({ code }) {
                       <div className="bar-fill" style={{ width: Math.round((correct / Math.max(1, tot)) * 100) + "%", background: TCOL[t - 1] }}></div>
                     </div>
                     <b>{correct}/{tot}</b>
+                  </div>
+                ))}
+              </div>
+            )}
+            {pstats && pstats[0] && pstats[0].length > 0 && (
+              <div>
+                <h3 style={{ marginTop: "8px" }}>Participation par question</h3>
+                {pstats[0].map(([q, n], i) => (
+                  <div key={i} className="row spread" style={{ alignItems: "center", gap: "10px", marginBottom: "6px" }}>
+                    <span style={{ minWidth: "140px" }}>{i + 1}. {(q || "").slice(0, 22)}</span>
+                    <div className="bar-track" style={{ flex: 1 }}>
+                      <div className="bar-fill" style={{ width: Math.round((n / pstats[1]) * 100) + "%" }}></div>
+                    </div>
+                    <b>{n}</b>
                   </div>
                 ))}
               </div>
