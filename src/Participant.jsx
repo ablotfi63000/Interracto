@@ -19,6 +19,12 @@ export default function Participant({ code }) {
   const [answered, setAnswered] = useState(false);
   const [words, setWords] = useState([]);
   const actIdRef = useRef(null);
+  const lastSentRef = useRef(0);
+  const spamGuard = () => {
+    if (Date.now() - lastSentRef.current < 5000) { setError("Trop rapide ! Patientez quelques secondes."); return false; }
+    lastSentRef.current = Date.now();
+    return true;
+  };
   const [word, setWord] = useState("");
   const [picked, setPicked] = useState([]);
   const [shuffled, setShuffled] = useState([]);
@@ -27,6 +33,8 @@ export default function Participant({ code }) {
   const [myQs, setMyQs] = useState([]);
   const [myQ, setMyQ] = useState("");
   const [qSent, setQSent] = useState(false);
+  const WCOL = ["#f472b6", "#60a5fa", "#34d399", "#fbbf24", "#a78bfa", "#fb7185", "#2dd4bf", "#fb923c"];
+  const pcol = (nm) => WCOL[(nm || "").split("").reduce((s2, ch) => s2 + ch.charCodeAt(0), 0) % WCOL.length];
   const [qToggle, setQToggle] = useState(false);
   const loadQs = async () => {
     if (!pres) return;
@@ -41,7 +49,7 @@ export default function Participant({ code }) {
   }, [joined, pres?.id]);
   const sendQ = async () => {
     const b = myQ.trim();
-    if (!b || !pres) return;
+    if (!b || !pres || !spamGuard()) return;
     const { error: e2 } = await supabase.from("questions").insert({ presentation_id: pres.id, nickname: nickname || null, body: b });
     if (e2) { setError("Envoi impossible : " + e2.message); return; }
     setMyQ(""); setQSent(true); setTimeout(() => setQSent(false), 2500); loadQs();
@@ -103,7 +111,7 @@ export default function Participant({ code }) {
     async function load() {
       const { data: p } = await supabase
         .from("presentations")
-        .select("id, current_activity_id, ended, teams, title")
+        .select("id, current_activity_id, ended, teams, title, allow_questions")
         .eq("code", code)
         .single();
       if (!alive) return;
@@ -261,7 +269,7 @@ export default function Participant({ code }) {
   };
 
   const react = async (emoji) => {
-    if (!pres) return;
+    if (!pres || !spamGuard()) return;
     await supabase.from("reactions").insert({ presentation_id: pres.id, emoji });
   };
 
@@ -466,7 +474,7 @@ export default function Participant({ code }) {
         </>
       )}
 
-      {!ended && pres && (
+      {!ended && pres && pres.allow_questions !== false && (
         <div className="card narrow" style={{ marginTop: "14px", textAlign: "left" }}>
           <h3 style={{ cursor: "pointer" }} onClick={() => setQToggle(!qToggle)}>
             Poser une question {qToggle ? "▾" : "▸"}
@@ -480,9 +488,9 @@ export default function Participant({ code }) {
               {qSent && <p className="ok-msg">Question envoyee !</p>}
               <div style={{ marginTop: "10px" }}>
                 {myQs.map((q) => (
-                  <div key={q.id} className="row gap" style={{ alignItems: "center", marginBottom: "6px" }}>
+                  <div key={q.id} className="row gap" style={{ alignItems: "center", marginBottom: "6px", borderLeft: "4px solid " + pcol(q.nickname || "?"), paddingLeft: "10px" }}>
                     <button className="btn slim" onClick={() => upvoteQ(q)}>▲ {q.votes ?? 0}</button>
-                    <span style={{ flex: 1, opacity: q.answered ? 0.5 : 1, textDecoration: q.answered ? "line-through" : "none" }}>{q.body}</span>
+                    <span style={{ flex: 1, opacity: q.answered ? 0.5 : 1, textDecoration: q.answered ? "line-through" : "none" }}>{q.body}{q.nickname ? <span className="small" style={{ color: pcol(q.nickname), fontWeight: 700 }}> - {q.nickname}</span> : null}</span>
                   </div>
                 ))}
               </div>

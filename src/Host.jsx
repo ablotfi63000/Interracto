@@ -53,11 +53,15 @@ function HostInner({ code }) {
     correct: 0,
     multi: false,
     corrects: [],
-    duration: 30,
+    duration: Number(localStorage.getItem("interacto_durn")) || 30,
   });
 
   const [importTxt, setImportTxt] = useState("");
   const [stuQs, setStuQs] = useState([]);
+  const [fsQ, setFsQ] = useState(null);
+  const [allowQ, setAllowQ] = useState(true);
+  const [teleCmd, setTeleCmd] = useState(true);
+
   const loadStuQs = useCallback(async () => {
     if (!presId) return;
     const { data: qs } = await supabase.from("questions").select("*").eq("presentation_id", presId).order("votes", { ascending: false });
@@ -71,6 +75,7 @@ function HostInner({ code }) {
   }, [presId]);
   const answerQ = async (q) => { await supabase.from("questions").update({ answered: !q.answered }).eq("id", q.id); loadStuQs(); };
   const delQ = async (q) => { await supabase.from("questions").delete().eq("id", q.id); loadStuQs(); };
+  const clearQs = async () => { if (!window.confirm("Effacer toutes les questions des eleves de la seance ?")) return; const { error } = await supabase.from("questions").delete().eq("presentation_id", presId); if (error) { setMsg("Nettoyage impossible : " + error.message); return; } setMsg("Questions des eleves nettoyees."); loadStuQs(); };
   const joinUrl = baseUrl() + "#/j/" + code;
 
   async function showActivity(activityId) {
@@ -119,7 +124,7 @@ function HostInner({ code }) {
   const loadSession = useCallback(async () => {
     const { data: pres } = await supabase
       .from("presentations")
-      .select("id, current_activity_id")
+      .select("id, current_activity_id, allow_questions")
       .eq("code", code)
       .single();
     if (!pres) {
@@ -127,6 +132,7 @@ function HostInner({ code }) {
       return;
     }
     setPresId(pres.id);
+    setAllowQ(pres.allow_questions !== false);
     const { data } = await supabase
       .from("activities")
       .select("*")
@@ -279,6 +285,8 @@ function HostInner({ code }) {
   async function setDur(s) {
     if (!current || current.status !== "open") return;
     await supabase.from("activities").update({ duration_sec: s, opened_at: new Date().toISOString() }).eq("id", current.id);
+    try { await supabase.from("activities").update({ duration_sec: s }).eq("presentation_id", presId).is("opened_at", null); } catch (e) {}
+    try { localStorage.setItem("interacto_durn", String(s)); } catch (e) {}
     setCurrent((c) => (c ? { ...c, duration_sec: s, opened_at: new Date().toISOString() } : c));
   }
 
@@ -321,7 +329,7 @@ function HostInner({ code }) {
   }
 
   async function reprogram(a) {
-    const { data: act } = await supabase
+    const { data: act, error: errA } = await supabase
       .from("activities")
       .insert({
         presentation_id: presId,
@@ -392,19 +400,20 @@ function HostInner({ code }) {
         const isCloud = type === "cloud";
         const isFree = type === "open" || type === "rating";
         if (!isCloud && !isFree && rest.length < 2) { ko++; continue; }
-        const { data: act } = await supabase.from("activities").insert({
+        const { data: act, error: errB } = await supabase.from("activities").insert({
           presentation_id: presId,
           kind: type,
           question,
           category: null,
           multi: type === "quiz" && multi,
-          duration_sec: type === "quiz" || type === "rating" ? 30 : null,
+          duration_sec: type === "quiz" || type === "rating" ? (Number(localStorage.getItem("interacto_durn")) || 30) : null,
           position: acts.length + ok,
           status: "closed",
           image_url: img,
           explanation: exp || null,
           keywords: type === "open" ? rest.join(",") : null,
         }).select().single();
+        if (!act) { ko++; continue; }
         if (!isCloud && !isFree) {
           const { data: opts } = await supabase.from("options").insert(
             rest.map((label, i) => ({ activity_id: act.id, label: label.replace(/^\*/, ""), position: i, is_correct: type === "quiz" && label.startsWith("*") }))
@@ -450,6 +459,7 @@ function HostInner({ code }) {
       })
       .select()
       .single();
+    if (!act) { setMsg("Erreur ajout question : " + (errA ? errA.message : "inconnue")); return; }
     if (!["cloud", "open", "rating"].includes(form.kind)) {
       const { data: opts } = await supabase
         .from("options")
@@ -728,6 +738,34 @@ function HostInner({ code }) {
   const J_REFLEXION = [196, 0, 196, 0, 196, 0, 196, 0, 196];
   const J_REPONSE = [880, 1108.73, 1318.51, 1318.51, 1760, 0, 1318.51];
 const [music, setMusic] = useState(false);
+  useEffect(() => {
+    const onKey = (e) => {
+      const tg = e.target;
+      if (tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA" || tg.isContentEditable)) return;
+      if (tg && tg.closest && tg.closest("button")) return;
+      if (!current) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        const v = !revealed;
+        setRevealed(v);
+        supabase.from("activities").update({ revealed: v }).eq("id", current.id).select().then(({ data: upd, error: rerr }) => setMsg(rerr ? "Erreur Afficher : " + rerr.message : upd && upd.length ? "Revele OK" : "Aucune ligne mise a jour"));
+      } else if (e.key === "ArrowLeft" && playing) {
+        e.preventDefault();
+        navRun(-1);
+      } else if (e.key === "ArrowRight" && playing) {
+        e.preventDefault();
+        navRun(1);
+      } else if (playing && (e.key === "p" || e.key === "P")) {
+        togglePause();
+      } else if (e.key === "m" || e.key === "M") {
+        toggleMusic();
+      } else if (e.key === "v" || e.key === "V") {
+        toggleOpen(current);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [current, playing, revealed, paused, music]);
   const musicRef = useRef(null);
   const MUSIC_NOTES = [261.63, 329.63, 392.0, 523.25, 392.0, 329.63, 293.66, 349.23, 440.0, 587.33, 440.0, 349.23, 261.63, 329.63, 392.0, 523.25, 659.25, 523.25, 392.0, 329.63];
   const toggleMusic = () => {
@@ -845,7 +883,7 @@ const [music, setMusic] = useState(false);
   }, [playing, presId, current?.id, current?.status, acts.length]);
 
   return (
-    <div className="wrap">
+    <div className="wrap hostwrap">
       <div className="card">
         <div className="row spread wrap">
           <div>
@@ -1046,64 +1084,90 @@ const [music, setMusic] = useState(false);
       </div>
 
       {current && (
-        <div className="row gap wrap">
-          <button className="btn primary" onClick={() => toggleOpen(current)}>
-            {current.status === "open" ? "Verrouiller" : "Ouvrir"}
-          </button>
-          <button
-            className="btn"
-            onClick={async () => {
-              const v = !revealed;
-              setRevealed(v);
-              const { data: upd, error: rerr } = await supabase.from("activities").update({ revealed: v }).eq("id", current.id).select();
-              setMsg(rerr ? "Erreur Afficher : " + rerr.message : upd && upd.length ? "Revele OK" : "Aucune ligne mise a jour");
-            }}
-          >
-            {revealed ? "Masquer" : "Afficher"}
-          </button>
-          {!playing ? (
-            <button className="btn primary" onClick={startRun}>Defiler</button>
-          ) : (
-            <button className="btn primary" onClick={stopRun}>Stop defilement</button>
-           )}
-          {playing && (
+        <div className="row gap wrap ctrlbar">
+          <button className="btn slim" onClick={() => setTeleCmd(!teleCmd)}>{teleCmd ? "Cacher" : "Commandes"}</button>
+          {teleCmd && (
             <>
-              <button className="btn" onClick={() => navRun(-1)}>←</button>
-              <button className="btn" onClick={togglePause}>{paused ? "Reprendre" : "Pause"}</button>
-              <button className="btn" onClick={() => navRun(1)}>→</button>
+          <div className="grp grp-q">
+            <span className="grp-t">Question</span>
+            <button className="btn warm" onClick={() => toggleOpen(current)}>
+              {current.status === "open" ? "Verrouiller" : "Ouvrir"}
+            </button>
+            <button
+              className="btn warm"
+              onClick={async () => {
+                const v = !revealed;
+                setRevealed(v);
+                const { data: upd, error: rerr } = await supabase.from("activities").update({ revealed: v }).eq("id", current.id).select();
+                setMsg(rerr ? "Erreur Afficher : " + rerr.message : upd && upd.length ? "Revele OK" : "Aucune ligne mise a jour");
+              }}
+            >
+              {revealed ? "Masquer" : "Afficher"}
+            </button>
+            {current?.status === "open" && (
+              <>
+                {[15, 30, 60].map((s) => (
+                  <button key={s} className={"btn slim warm" + (current.duration_sec === s ? " lit" : "")} onClick={() => setDur(s)}>{s}s</button>
+                ))}
+              </>
+            )}
+          </div>
+          <div className="grp grp-d">
+            <span className="grp-t">Defile</span>
+            {!playing ? (
+              <button className="btn run" onClick={startRun}>Defiler</button>
+            ) : (
+              <button className="btn run" onClick={stopRun}>Stop defilement</button>
+            )}
+            {playing && (
+              <>
+                <button className="btn run" onClick={() => navRun(-1)}>←</button>
+                <button className="btn run" onClick={togglePause}>{paused ? "Reprendre" : "Pause"}</button>
+                <button className="btn run" onClick={() => navRun(1)}>→</button>
+              </>
+            )}
+          </div>
+          <div className="grp grp-a">
+            <span className="grp-t">Ambiance</span>
+            <button className="btn amb" onClick={toggleMusic}>{music ? "Stop musique" : "Musique"}</button>
+            <button className="btn slim amb" onClick={() => playOnce(J_DEBUT, "triangle", 0.12)}>Debut</button>
+            <button className="btn slim amb" onClick={() => playOnce(J_REFLEXION, "sine", 0.14)}>Reflexion</button>
+            <button className="btn slim amb" onClick={() => playOnce(J_REPONSE, "triangle", 0.12)}>Reponse</button>
+          </div>
+          <div className="grp grp-b">
+            <span className="grp-t">Bilan</span>
+            <button className="btn bilan" onClick={showBoard}>Classement</button>
+            <button className="btn bilan" onClick={showStats}>Stats eleves</button>
+            <button className="btn bilan" onClick={exportCSV}>Export CSV</button>
+            <button className="btn bilan" onClick={exportPDF}>Rapport PDF</button>
+            {current.kind === "quiz" && revealed && totalVotes > 0 && (() => {
+              const opts = current.options ?? [];
+              const nbGood = current.multi ? opts.filter((o) => o.is_correct).length : 1;
+              const okCount = current.multi
+                ? opts.reduce((s, o) => s + (o.is_correct ? (counts[o.id] ?? 0) : 0), 0)
+                : counts[current.correct_id] ?? 0;
+              const pct = Math.round((okCount / (totalVotes * nbGood || 1)) * 100);
+              return pct < 50 ? (
+                <button className="btn bilan" onClick={() => reprogram(current)}>
+                  Reviser cette question ({pct}% de reussite)
+                </button>
+              ) : null;
+            })()}
+          </div>
+          <span className="muted small" style={{ whiteSpace: "nowrap", flexShrink: 0 }}>Clavier : Espace = Afficher/Masquer, V = Verrouiller/Ouvrir, M = Musique, P = Pause, fleches = Defile</span>
             </>
           )}
-          {current?.status === "open" && (
-            <div className="row gap">
-              {[15, 30, 60].map((s) => (
-                <button key={s} className={"btn slim" + (current.duration_sec === s ? " primary" : "")} onClick={() => setDur(s)}>{s}s</button>
-              ))}
-            </div>
-          )}
-          <button className="btn" onClick={toggleMusic}>{music ? "Stop musique" : "Musique"}</button>
-          <button className="btn slim" onClick={() => playOnce(J_DEBUT, "triangle", 0.12)}>Debut</button>
-          <button className="btn slim" onClick={() => playOnce(J_REFLEXION, "sine", 0.14)}>Reflexion</button>
-          <button className="btn slim" onClick={() => playOnce(J_REPONSE, "triangle", 0.12)}>Reponse</button>
-          <button className="btn" onClick={showBoard}>Classement</button>
-          <button className="btn" onClick={showStats}>Stats eleves</button>
-          <button className="btn" onClick={exportCSV}>Export CSV</button>
-          <button className="btn" onClick={exportPDF}>Rapport PDF</button>
-          {current.kind === "quiz" && revealed && totalVotes > 0 && (() => {
-            const opts = current.options ?? [];
-            const nbGood = current.multi ? opts.filter((o) => o.is_correct).length : 1;
-            const okCount = current.multi
-              ? opts.reduce((s, o) => s + (o.is_correct ? (counts[o.id] ?? 0) : 0), 0)
-              : counts[current.correct_id] ?? 0;
-            const pct = Math.round((okCount / (totalVotes * nbGood || 1)) * 100);
-            return pct < 50 ? (
-              <button className="btn" onClick={() => reprogram(current)}>
-                Reviser cette question ({pct}% de reussite)
-              </button>
-            ) : null;
-          })()}
         </div>
       )}
 
+      {fsQ && (
+        <div className="fsq" onClick={() => setFsQ(null)}>
+          <button className="btn slim" onClick={() => setFsQ(null)}>Fermer</button>
+          <p className="fsq-title">Question des eleves</p>
+          <p className="fsq-body">{fsQ.body}</p>
+          <p className="fsq-meta">{(fsQ.votes ?? 0) > 0 ? fsQ.votes + " vote" + (fsQ.votes > 1 ? "s" : "") : null}{fsQ.nickname ? " - " + fsQ.nickname : ""}</p>
+        </div>
+      )}
       {board && (
         <div className="card">
           <h3>Classement (bonnes réponses aux quiz)</h3>
@@ -1138,13 +1202,16 @@ const [music, setMusic] = useState(false);
 
       <div className="card">
         <h3>Questions des eleves ({stuQs.filter((q) => !q.answered).length})</h3>
+        {stuQs.length > 0 && <button className="btn slim" onClick={clearQs}>Tout nettoyer</button>}
+        <button className={"btn slim" + (allowQ ? " good" : "")} onClick={async () => { const v = !allowQ; const { error } = await supabase.from("presentations").update({ allow_questions: v }).eq("id", presId); if (error) { setMsg("Erreur interrupteur : " + error.message); return; } setAllowQ(v); }}>{allowQ ? "Autorisees" : "Bloquees"}</button>
         {stuQs.length === 0 && <p className="muted">Aucune question pour le moment.</p>}
         {stuQs.map((q) => (
-          <div key={q.id} className="row gap" style={{ alignItems: "center", marginBottom: "6px" }}>
+          <div key={q.id} className="row gap" style={{ alignItems: "center", marginBottom: "6px", borderLeft: "4px solid " + pcol(q.nickname || "?"), paddingLeft: "10px" }}>
             <span className="btn slim" style={{ cursor: "default" }}>▲ {q.votes ?? 0}</span>
             <span style={{ flex: 1, opacity: q.answered ? 0.5 : 1, textDecoration: q.answered ? "line-through" : "none" }}>
-              {q.body}{q.nickname ? <span className="muted small"> - {q.nickname}</span> : null}
+              {q.body}{q.nickname ? <span className="small" style={{ color: pcol(q.nickname), fontWeight: 700 }}> - {q.nickname}</span> : null}
             </span>
+            <button className="btn slim" onClick={() => setFsQ(q)}>Ecran</button>
             <button className="btn slim" onClick={() => answerQ(q)}>{q.answered ? "Reouvrir" : "Repondu"}</button>
             <button className="btn slim" onClick={() => delQ(q)}>Supprimer</button>
           </div>
