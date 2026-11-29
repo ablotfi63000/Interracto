@@ -99,6 +99,7 @@ export default function Home() {
           </button>
         </div>
         {error && <p className="error">{error}</p>}
+        <button className="btn slim mt" onClick={() => supabase.auth.signOut()}>Se deconnecter</button>
       </div>
 
       {recent.length > 0 && (
