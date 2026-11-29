@@ -57,7 +57,20 @@ function HostInner({ code }) {
   });
 
   const [importTxt, setImportTxt] = useState("");
-
+  const [stuQs, setStuQs] = useState([]);
+  const loadStuQs = useCallback(async () => {
+    if (!presId) return;
+    const { data: qs } = await supabase.from("questions").select("*").eq("presentation_id", presId).order("votes", { ascending: false });
+    setStuQs(qs ?? []);
+  }, [presId]);
+  useEffect(() => {
+    if (!presId) return;
+    loadStuQs();
+    const t = setInterval(loadStuQs, 3000);
+    return () => clearInterval(t);
+  }, [presId]);
+  const answerQ = async (q) => { await supabase.from("questions").update({ answered: !q.answered }).eq("id", q.id); loadStuQs(); };
+  const delQ = async (q) => { await supabase.from("questions").delete().eq("id", q.id); loadStuQs(); };
   const joinUrl = baseUrl() + "#/j/" + code;
 
   async function showActivity(activityId) {
@@ -1083,6 +1096,20 @@ function HostInner({ code }) {
         </div>
       )}
 
+      <div className="card">
+        <h3>Questions des eleves ({stuQs.filter((q) => !q.answered).length})</h3>
+        {stuQs.length === 0 && <p className="muted">Aucune question pour le moment.</p>}
+        {stuQs.map((q) => (
+          <div key={q.id} className="row gap" style={{ alignItems: "center", marginBottom: "6px" }}>
+            <span className="btn slim" style={{ cursor: "default" }}>▲ {q.votes ?? 0}</span>
+            <span style={{ flex: 1, opacity: q.answered ? 0.5 : 1, textDecoration: q.answered ? "line-through" : "none" }}>
+              {q.body}{q.nickname ? <span className="muted small"> - {q.nickname}</span> : null}
+            </span>
+            <button className="btn slim" onClick={() => answerQ(q)}>{q.answered ? "Reouvrir" : "Repondu"}</button>
+            <button className="btn slim" onClick={() => delQ(q)}>Supprimer</button>
+          </div>
+        ))}
+      </div>
       <div className="card">
         <h3>Import en masse</h3>
         <p className="muted small">Une question par ligne : type;question;reponse A;*bonne reponse;C. Types : poll, quiz (asterisque = bonne reponse), quizm (plusieurs bonnes reponses), vf, cloud, rank, open (mots-cles apres la question, separes par ;) ou rating (jauge 1-5). Optionnel en fin de ligne : img=URL;exp=explication.</p>

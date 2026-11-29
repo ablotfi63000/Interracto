@@ -24,6 +24,35 @@ export default function Participant({ code }) {
   const [shuffled, setShuffled] = useState([]);
   const [now, setNow] = useState(Date.now());
   const [error, setError] = useState("");
+  const [myQs, setMyQs] = useState([]);
+  const [myQ, setMyQ] = useState("");
+  const [qSent, setQSent] = useState(false);
+  const [qToggle, setQToggle] = useState(false);
+  const loadQs = async () => {
+    if (!pres) return;
+    const { data: qs } = await supabase.from("questions").select("*").eq("presentation_id", pres.id).order("votes", { ascending: false });
+    setMyQs(qs ?? []);
+  };
+  useEffect(() => {
+    if (!joined || !pres) return;
+    loadQs();
+    const t = setInterval(loadQs, 3000);
+    return () => clearInterval(t);
+  }, [joined, pres?.id]);
+  const sendQ = async () => {
+    const b = myQ.trim();
+    if (!b || !pres) return;
+    const { error: e2 } = await supabase.from("questions").insert({ presentation_id: pres.id, nickname: nickname || null, body: b });
+    if (e2) { setError("Envoi impossible : " + e2.message); return; }
+    setMyQ(""); setQSent(true); setTimeout(() => setQSent(false), 2500); loadQs();
+  };
+  const upvoteQ = async (q) => {
+    const k = "interacto_qv_" + q.id;
+    if (localStorage.getItem(k)) return;
+    localStorage.setItem(k, "1");
+    await supabase.from("questions").update({ votes: (q.votes ?? 0) + 1 }).eq("id", q.id);
+    loadQs();
+  };
   const participantKey = useMemo(() => {
     let k = localStorage.getItem("interacto_key");
     if (!k) {
@@ -437,6 +466,30 @@ export default function Participant({ code }) {
         </>
       )}
 
+      {!ended && pres && (
+        <div className="card narrow" style={{ marginTop: "14px", textAlign: "left" }}>
+          <h3 style={{ cursor: "pointer" }} onClick={() => setQToggle(!qToggle)}>
+            Poser une question {qToggle ? "▾" : "▸"}
+          </h3>
+          {qToggle && (
+            <>
+              <div className="row gap">
+                <input className="input" placeholder="Votre question..." maxLength="140" value={myQ} onChange={(e) => setMyQ(e.target.value)} />
+                <button className="btn primary" onClick={sendQ}>Envoyer</button>
+              </div>
+              {qSent && <p className="ok-msg">Question envoyee !</p>}
+              <div style={{ marginTop: "10px" }}>
+                {myQs.map((q) => (
+                  <div key={q.id} className="row gap" style={{ alignItems: "center", marginBottom: "6px" }}>
+                    <button className="btn slim" onClick={() => upvoteQ(q)}>▲ {q.votes ?? 0}</button>
+                    <span style={{ flex: 1, opacity: q.answered ? 0.5 : 1, textDecoration: q.answered ? "line-through" : "none" }}>{q.body}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
       <div className="reaction-bar">
         {REACTIONS.map((e) => (
           <button key={e} className="reaction" onClick={() => react(e)}>{e}</button>
