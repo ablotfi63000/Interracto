@@ -207,7 +207,7 @@ export default function Participant({ code }) {
   };
 
   const sendWord = async () => {
-    const w = word.trim().toLowerCase();
+    const w = activity.kind === "open" ? word.trim() : word.trim().toLowerCase();
     if (!w || answered || locked) return;
     const { error: err } = await supabase.from("responses").upsert(
             { activity_id: activity.id, word: w, participant_key: participantKey, nickname: nickname || null, team: team },
@@ -219,6 +219,16 @@ export default function Participant({ code }) {
     }
     setAnswered(true); localStorage.setItem("interacto_rep_" + activity.id, "1");
     setWord("");
+  };
+
+  const sendRating = async (v) => {
+    if (answered || locked) return;
+    const { error: err } = await supabase.from("responses").upsert(
+      { activity_id: activity.id, rating: v, participant_key: participantKey, nickname: nickname || null, team: team },
+      { onConflict: "activity_id,participant_key" }
+    );
+    if (err) { setError("Envoi impossible : " + err.message); return; }
+    setAnswered(true); localStorage.setItem("interacto_rep_" + activity.id, "1");
   };
 
   const react = async (emoji) => {
@@ -307,6 +317,34 @@ export default function Participant({ code }) {
           )}
           {activity.status === "closed" ? (
             <p className="muted big">Réponses verrouillées</p>
+          ) : activity.kind === "rating" ? (
+            answered ? (
+              <p className="ok-msg">Vote envoye !</p>
+            ) : (
+              <div className="row gap wrap" style={{ justifyContent: "center" }}>
+                {[1, 2, 3, 4, 5].map((v) => (
+                  <button key={v} className="btn slim" style={{ fontSize: "22px", padding: "16px 22px" }} onClick={() => sendRating(v)}>
+                    {v}
+                  </button>
+                ))}
+              </div>
+            )
+          ) : activity.kind === "open" ? (
+            answered ? (
+              <p className="ok-msg">Reponse envoyee !</p>
+            ) : (
+              <div>
+                <textarea
+                  className="input"
+                  rows="3"
+                  maxLength="140"
+                  placeholder="Votre reponse..."
+                  value={word}
+                  onChange={(e) => setWord(e.target.value)}
+                ></textarea>
+                <button className="btn primary full" onClick={sendWord}>Envoyer</button>
+              </div>
+            )
           ) : activity.kind === "cloud" ? (
             answered ? (
               <>

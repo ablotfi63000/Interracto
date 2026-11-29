@@ -25,7 +25,9 @@ function HostInner({ code }) {
   const [counts, setCounts] = useState({});
   const [forms, setForms] = useState({});
   const [tcol, setTcol] = useState({});
+  const [ratings, setRatings] = useState([]);
   const TCOL = ["#ef4444", "#3b82f6", "#22c55e", "#f59e0b", "#8b5cf6", "#ec4899", "#14b8a6", "#6b7280"];
+  const WCOL = ["#f472b6", "#60a5fa", "#34d399", "#fbbf24", "#a78bfa", "#fb7185", "#2dd4bf", "#fb923c"];
   const [reactions, setReactions] = useState({});
   const [revealed, setRevealed] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -71,6 +73,7 @@ function HostInner({ code }) {
     const c = {};
     const f = {};
     const tw = {};
+    const ra = [];
     (resps ?? []).forEach((r) => {
       if (r.option_ids?.length) {
         r.option_ids.forEach((oid) => {
@@ -78,6 +81,8 @@ function HostInner({ code }) {
         });
       } else if (r.option_id) {
         c[r.option_id] = (c[r.option_id] ?? 0) + 1;
+      } else if (r.rating != null) {
+        ra.push(r.rating);
       } else {
         const k = norm(r.word);
         c[k] = (c[k] ?? 0) + 1;
@@ -94,6 +99,7 @@ function HostInner({ code }) {
     setCounts(c);
     setForms(best);
     setTcol(tbest);
+    setRatings(ra);
     setCurrent({ ...act, options: opts ?? [] });
   }
 
@@ -190,6 +196,8 @@ function HostInner({ code }) {
               });
             } else if (r.option_id) {
               setCounts((c) => ({ ...c, [r.option_id]: (c[r.option_id] ?? 0) + 1 }));
+            } else if (r.rating != null) {
+              setRatings((rr) => [...rr, r.rating]);
             } else {
               const k = norm(r.word);
               setCounts((c) => ({ ...c, [k]: (c[k] ?? 0) + 1 }));
@@ -357,7 +365,7 @@ function HostInner({ code }) {
         const multi = type === "quizm";
         if (type === "vf") type = "quiz";
         if (type === "quizm") type = "quiz";
-        if (!["poll", "quiz", "cloud", "rank"].includes(type)) { ko++; continue; }
+        if (!["poll", "quiz", "cloud", "rank", "open", "rating"].includes(type)) { ko++; continue; }
         const question = (f[1] || "").trim();
         if (!question) { ko++; continue; }
         let img = null;
@@ -369,20 +377,22 @@ function HostInner({ code }) {
           else rest.push(part);
         }
         const isCloud = type === "cloud";
-        if (!isCloud && rest.length < 2) { ko++; continue; }
+        const isFree = type === "open" || type === "rating";
+        if (!isCloud && !isFree && rest.length < 2) { ko++; continue; }
         const { data: act } = await supabase.from("activities").insert({
           presentation_id: presId,
           kind: type,
           question,
           category: null,
           multi: type === "quiz" && multi,
-          duration_sec: type === "quiz" ? 30 : null,
+          duration_sec: type === "quiz" || type === "rating" ? 30 : null,
           position: acts.length + ok,
           status: "closed",
           image_url: img,
           explanation: exp || null,
+          keywords: type === "open" ? rest.join(",") : null,
         }).select().single();
-        if (!isCloud) {
+        if (!isCloud && !isFree) {
           const { data: opts } = await supabase.from("options").insert(
             rest.map((label, i) => ({ activity_id: act.id, label: label.replace(/^\*/, ""), position: i, is_correct: type === "quiz" && label.startsWith("*") }))
           ).select();
@@ -404,7 +414,7 @@ function HostInner({ code }) {
   async function createActivity(project) {
     const labels = form.options.map((o) => o.trim()).filter(Boolean);
     if (!form.question.trim()) return setMsg("Question vide.");
-    if (form.kind !== "cloud" && labels.length < 2) return setMsg("Au moins 2 options.");
+    if (!["cloud", "open", "rating"].includes(form.kind) && labels.length < 2) return setMsg("Au moins 2 options.");
     if (form.kind === "quiz" && form.multi && !form.corrects.length) {
       return setMsg("Cochez au moins une bonne réponse (boutons OK).");
     }
@@ -419,14 +429,15 @@ function HostInner({ code }) {
         category: form.category?.trim() || null,
         image_url: form.image_url || null,
         explanation: form.explanation?.trim() || null,
+        keywords: form.kind === "open" ? (form.keywords ?? "") : null,
         multi: isMulti,
-        duration_sec: form.kind === "quiz" ? Number(form.duration) : null,
+        duration_sec: form.kind === "quiz" || form.kind === "rating" ? Number(form.duration) : null,
         position: acts.length,
         status: "closed",
       })
       .select()
       .single();
-    if (form.kind !== "cloud") {
+    if (!["cloud", "open", "rating"].includes(form.kind)) {
       const { data: opts } = await supabase
         .from("options")
         .insert(
@@ -442,7 +453,7 @@ function HostInner({ code }) {
         await supabase.from("activities").update({ correct_id: opts[form.correct].id }).eq("id", act.id);
       }
     }
-    setForm({ ...form, question: "", options: ["", ""], corrects: [], vf: false, image_url: null, explanation: "" });
+    setForm({ ...form, question: "", options: ["", ""], corrects: [], vf: false, image_url: null, explanation: "", keywords: "" });
     await loadSession();
     if (project) {
       await focusActivity(act);
@@ -640,8 +651,11 @@ function HostInner({ code }) {
       : null;
 
   const totalVotes =
-    current?.kind === "cloud"
+    current?.kind === "cloud" || current?.kind === "open"
       ? Object.values(counts).reduce((s, n) => s + n, 0)
+      : current?.kind === "rating"
+      ? ratings.length
+      : current
       : current?.kind === "rank"
       ? counts[current.options?.[0]?.id] ?? 0
       : current
@@ -810,9 +824,40 @@ function HostInner({ code }) {
               current.kind === "cloud" ? (
                 <div className="cloud">
                   {Object.entries(counts).map(([w, n]) => (
-                    <span key={w} style={{ fontSize: (0.9 + n * 0.35) + "rem", color: TCOL[(parseInt(tcol[w], 10) || 0) - 1] || undefined }}>{forms[w] || w} </span>
+                    <span key={w} className="cloudword" style={{ fontSize: (0.9 + n * 0.35) + "rem", color: (parseInt(tcol[w], 10) || 0) >= 1 ? TCOL[(parseInt(tcol[w], 10) || 0) - 1] : WCOL[w.split("").reduce((s2, ch) => s2 + ch.charCodeAt(0), 0) % WCOL.length] }}>{forms[w] || w} </span>
                   ))}
                   {totalVotes === 0 && <p className="muted">En attente des réponses...</p>}
+                </div>
+              ) : current.kind === "open" ? (
+                <div>
+                  {Object.entries(counts).map(([w, n]) => {
+                    const kws = (current.keywords || "").split(",").map((x) => x.trim()).filter(Boolean);
+                    const hit = kws.some((kw) => norm(forms[w] || w).includes(norm(kw)));
+                    return (
+                      <p key={w} className={hit ? "ok-msg" : "muted"} style={{ marginBottom: "6px", textAlign: "left" }}>
+                        {hit ? "OK - " : ""}{forms[w] || w} ({n})
+                      </p>
+                    );
+                  })}
+                  {totalVotes === 0 && <p className="muted">En attente des réponses...</p>}
+                </div>
+              ) : current.kind === "rating" ? (
+                <div className="bars">
+                  <p style={{ fontSize: "5vw", fontWeight: 900, margin: "10px 0", color: "#fbbf24" }}>
+                    {ratings.length ? (ratings.reduce((s2, x) => s2 + x, 0) / ratings.length).toFixed(1) : "-"} / 5
+                  </p>
+                  {[5, 4, 3, 2, 1].map((v) => {
+                    const n = ratings.filter((x) => x === v).length;
+                    const pct = ratings.length ? Math.round((n / ratings.length) * 100) : 0;
+                    return (
+                      <div key={v} className="bar-row">
+                        <span className="bar-label">{v} etoile{v > 1 ? "s" : ""}</span>
+                        <div className="bar-track"><div className="bar-fill" style={{ width: pct + "%" }}></div></div>
+                        <span className="bar-n">{n} ({pct}%)</span>
+                      </div>
+                    );
+                  })}
+                  {ratings.length === 0 && <p className="muted">En attente des réponses...</p>}
                 </div>
               ) : current.kind === "rank" ? (
                 <div className="bars">
@@ -903,7 +948,7 @@ function HostInner({ code }) {
               className={"btn" + (current?.id === a.id ? " primary" : "")}
               onClick={() => focusActivity(a)}
             >
-              {i + 1}. {a.kind === "poll" ? "Sondage" : a.kind === "quiz" ? "Quiz" : a.kind === "cloud" ? "Nuage" : "Classement"} - {a.question.slice(0, 25)}
+              {i + 1}. {a.kind === "poll" ? "Sondage" : a.kind === "quiz" ? "Quiz" : a.kind === "cloud" ? "Nuage" : a.kind === "open" ? "Texte libre" : a.kind === "rating" ? "Jauge" : "Classement"} - {a.question.slice(0, 25)}
             </button>
             <button className="btn slim" onClick={() => reuse(a)}>
               Réutiliser
@@ -1001,7 +1046,7 @@ function HostInner({ code }) {
 
       <div className="card">
         <h3>Import en masse</h3>
-        <p className="muted small">Une question par ligne : type;question;reponse A;*bonne reponse;C. Types : poll, quiz (asterisque = bonne reponse), quizm (plusieurs bonnes reponses), vf, cloud, rank. Optionnel en fin de ligne : img=URL;exp=explication.</p>
+        <p className="muted small">Une question par ligne : type;question;reponse A;*bonne reponse;C. Types : poll, quiz (asterisque = bonne reponse), quizm (plusieurs bonnes reponses), vf, cloud, rank, open (mots-cles apres la question, separes par ;) ou rating (jauge 1-5). Optionnel en fin de ligne : img=URL;exp=explication.</p>
         <textarea
           className="input"
           rows="4"
@@ -1015,13 +1060,13 @@ function HostInner({ code }) {
       <div className="card">
         <h3>Nouvelle activité</h3>
         <div className="row gap">
-          {["poll", "quiz", "cloud", "rank"].map((k) => (
+          {["poll", "quiz", "cloud", "rank", "open", "rating"].map((k) => (
             <button
               key={k}
               className={"btn" + (form.kind === k ? " primary" : "")}
               onClick={() => setForm({ ...form, kind: k, multi: false, corrects: [], vf: false })}
             >
-              {k === "poll" ? "Sondage" : k === "quiz" ? "Quiz" : k === "cloud" ? "Nuage" : "Classement"}
+              {k === "poll" ? "Sondage" : k === "quiz" ? "Quiz" : k === "cloud" ? "Nuage" : k === "rank" ? "Classement" : k === "open" ? "Texte libre" : "Jauge 1-5"}
             </button>
           ))}
         </div>
@@ -1068,7 +1113,15 @@ function HostInner({ code }) {
           value={form.explanation ?? ""}
           onChange={(e) => setForm({ ...form, explanation: e.target.value })}
         />
-        {form.kind !== "cloud" &&
+        {form.kind === "open" && (
+          <input
+            className="input"
+            placeholder="Mots-cles attendus, separes par des virgules (facultatif)"
+            value={form.keywords ?? ""}
+            onChange={(e) => setForm({ ...form, keywords: e.target.value })}
+          />
+        )}
+        {!["cloud", "open", "rating"].includes(form.kind) &&
           form.options.map((opt, i) => (
             <div key={i} className="row gap">
               {form.kind === "quiz" && (
@@ -1103,12 +1156,12 @@ function HostInner({ code }) {
               />
             </div>
           ))}
-        {form.kind !== "cloud" && form.options.length < 6 && (
+        {!["cloud", "open", "rating"].includes(form.kind) && form.options.length < 6 && (
           <button className="btn slim" onClick={() => setForm({ ...form, options: [...form.options, ""] })}>
             + Option
           </button>
         )}
-        {form.kind === "quiz" && (
+        {(form.kind === "quiz" || form.kind === "rating") && (
           <input
             className="input narrow"
             type="number"
