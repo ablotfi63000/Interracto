@@ -41,6 +41,9 @@ function HostInner({ code }) {
   const [tstats, setTstats] = useState(null);
   const [pstats, setPstats] = useState(null);
   const [endRecap, setEndRecap] = useState(false);
+  const [recapView, setRecapView] = useState("general");
+  const [recapData, setRecapData] = useState(null);
+  const [recapFocus, setRecapFocus] = useState(null);
   const [paused, setPaused] = useState(false);
   const advFn = useRef(null);
   const advBusy = useRef(false);
@@ -580,7 +583,7 @@ function HostInner({ code }) {
     const ids = acts.map((a) => a.id);
     const quizzes = acts.filter((a) => a.kind === "quiz");
     const quizIds = quizzes.map((a) => a.id);
-    const { data: allOpts } = await supabase.from("options").select("*").in("activity_id", quizIds);
+    const { data: allOpts } = await supabase.from("options").select("*").in("activity_id", ids);
     const { data: resps } = await supabase.from("responses").select("*").in("activity_id", ids);
     const actById = new Map(acts.map((a) => [a.id, a]));
     const map = new Map();
@@ -639,13 +642,178 @@ function HostInner({ code }) {
         .sort((x, y) => y[1].correct - x[1].correct)
         .map(([k, p]) => [parseInt(k, 10), p.nb, p.correct, tot])
     );
-    const pp = acts.map((a) => {
-      const n = new Set((resps ?? []).filter((r) => r.activity_id === a.id).map((r) => mergeKey(r))).size;
-      return [a.question, n];
+    const respByAct = new Map();
+    (resps ?? []).forEach((r) => {
+      if (!respByAct.has(r.activity_id)) respByAct.set(r.activity_id, []);
+      respByAct.get(r.activity_id).push(r);
     });
-    const maxp = Math.max(1, ...(pp.map((x) => x[1])));
+    const pp = acts.map((a) => {
+      const rs = respByAct.get(a.id) ?? [];
+      const n = new Set(rs.map((r) => mergeKey(r))).size;
+      let extra = "";
+      if (a.kind === "quiz") {
+        let ok = 0;
+        rs.forEach((r) => {
+          let good = false;
+          if (a.multi) {
+            const cs = new Set((allOpts ?? []).filter((o) => o.activity_id === a.id && o.is_correct).map((o) => o.id));
+            good = r.option_ids?.length === cs.size && r.option_ids.every((x) => cs.has(x));
+          } else {
+            good = r.option_id === a.correct_id;
+          }
+          if (good) ok++;
+        });
+        extra = rs.length ? Math.round((ok / rs.length) * 100) + "% de reussite" : "";
+      } else if (a.kind === "poll") {
+        const c = {};
+        rs.forEach((r) => { if (r.option_id) c[r.option_id] = (c[r.option_id] ?? 0) + 1; });
+        let bestL = null; let bestN = 0;
+        (allOpts ?? []).filter((o) => o.activity_id === a.id).forEach((o) => { if ((c[o.id] ?? 0) > bestN) { bestN = c[o.id]; bestL = o.label; } });
+        extra = bestN ? "Top : " + bestL : "";
+      } else if (a.kind === "rank") {
+        const c = {};
+        rs.forEach((r) => { const f = r.option_ids?.[0]; if (f) c[f] = (c[f] ?? 0) + 1; });
+        let bestL = null; let bestN = 0;
+        (allOpts ?? []).filter((o) => o.activity_id === a.id).forEach((o) => { if ((c[o.id] ?? 0) > bestN) { bestN = c[o.id]; bestL = o.label; } });
+        extra = bestN ? "Le plus place 1er : " + bestL : "";
+      } else if (a.kind === "rating") {
+        const vals = rs.map((r) => r.rating).filter((v) => v != null);
+        extra = vals.length ? "Moyenne : " + (vals.reduce((s2, v) => s2 + v, 0) / vals.length).toFixed(1) + "/5" : "";
+      } else {
+        const c = {};
+        rs.forEach((r) => { const w = (r.word || "").trim().toLowerCase(); if (w) c[w] = (c[w] ?? 0) + 1; });
+        const top = Object.entries(c).sort((x, y) => y[1] - x[1])[0];
+        extra = top ? "Dominant : " + top[0] : "";
+      }
+      return { kind: a.kind, question: a.question, n, extra };
+    });
+    const maxp = Math.max(1, ...(pp.map((x) => x.n)));
     setPstats([pp, maxp]);
+    const rq = (kind) => acts.filter((a) => a.kind === kind).map((a) => {
+      const rs = respByAct.get(a.id) ?? [];
+      const base = { question: a.question };
+      if (kind === "rating") {
+        const vals = rs.map((r) => r.rating).filter((v) => v != null);
+        const hist = [1, 2, 3, 4, 5].map((v) => vals.filter((x) => x === v).length);
+        return { ...base, avg: vals.length ? vals.reduce((s2, v) => s2 + v, 0) / vals.length : null, hist };
+      }
+      if (kind === "cloud" || kind === "open") {
+        const c = {};
+        rs.forEach((r) => { const w = (r.word || "").trim().toLowerCase(); if (w) c[w] = (c[w] ?? 0) + 1; });
+        return { ...base, words: Object.entries(c).sort((x, y) => y[1] - x[1]).slice(0, 25) };
+      }
+      if (kind === "rank") {
+        const sums = {}; const nums = {};
+        rs.forEach((r) => { (r.option_ids ?? []).forEach((oid, i) => { sums[oid] = (sums[oid] ?? 0) + i + 1; nums[oid] = (nums[oid] ?? 0) + 1; }); });
+        return { ...base, items: (allOpts ?? []).filter((o) => o.activity_id === a.id).sort((x, y) => x.position - y.position).map((o) => ({ label: o.label, avg: nums[o.id] ? sums[o.id] / nums[o.id] : null })) };
+      }
+      const c = {};
+      rs.forEach((r) => { if (r.option_id) c[r.option_id] = (c[r.option_id] ?? 0) + 1; (r.option_ids ?? []).forEach((oid) => { c[oid] = (c[oid] ?? 0) + 1; }); });
+      let ok = 0;
+      rs.forEach((r) => {
+        let good = false;
+        if (a.multi) {
+          const cs = new Set((allOpts ?? []).filter((o) => o.activity_id === a.id && o.is_correct).map((o) => o.id));
+          good = r.option_ids?.length === cs.size && r.option_ids.every((x) => cs.has(x));
+        } else {
+          good = r.option_id === a.correct_id;
+        }
+        if (good) ok++;
+      });
+      const options = (allOpts ?? []).filter((o) => o.activity_id === a.id).sort((x, y) => x.position - y.position).map((o) => ({ label: o.label, n: c[o.id] ?? 0, correct: kind === "quiz" && (a.multi ? o.is_correct : o.id === a.correct_id) }));
+      return { ...base, options, pct: rs.length ? Math.round((ok / rs.length) * 100) : null };
+    });
+    setRecapData({ quiz: rq("quiz"), poll: rq("poll"), rank: rq("rank"), cloud: rq("cloud"), open: rq("open"), rating: rq("rating") });
+    setRecapView("general");
+    setRecapFocus(null);
   }
+  const demoRecap = async () => {
+    if (!acts.length) { setMsg("Aucune question dans la seance."); return; }
+    const ids = acts.map((a) => a.id);
+    const { data: allOpts } = await supabase.from("options").select("*").in("activity_id", ids);
+    const rnd = (n) => Math.floor(Math.random() * n);
+    const NICKS = ["Alice", "Bilal", "Chloe", "David", "Emma", "Farid", "Gaby", "Hugo", "Ines", "Jules", "Karim", "Lea"];
+    const quizzes = acts.filter((a) => a.kind === "quiz");
+    const tot = quizzes.length;
+    const pp = [];
+    const rdata = { quiz: [], poll: [], rank: [], cloud: [], open: [], rating: [] };
+    const tmS = new Map();
+    let maxp = 1;
+    for (const a of acts) {
+      const opts = (allOpts ?? []).filter((o) => o.activity_id === a.id).sort((x, y) => (x.position ?? 0) - (y.position ?? 0));
+      const nRep = 8 + rnd(5);
+      maxp = Math.max(maxp, nRep);
+      let extra = "";
+      if (a.kind === "quiz") {
+        let ok = 0;
+        const cnt = {};
+        for (let i = 0; i < nRep; i++) {
+          const good = Math.random() < 0.55;
+          if (a.multi) {
+            const cs = opts.filter((o) => o.is_correct).map((o) => o.id);
+            const picks = good ? cs : opts.map((o) => o.id).filter(() => Math.random() < 0.4);
+            picks.forEach((pid) => { cnt[pid] = (cnt[pid] ?? 0) + 1; });
+            if (good) ok++;
+          } else {
+            const pick = good ? (opts.find((o) => o.id === a.correct_id) ?? opts[0]) : opts[rnd(Math.max(1, opts.length))];
+            cnt[pick.id] = (cnt[pick.id] ?? 0) + 1;
+            if (good) ok++;
+          }
+        }
+        extra = Math.round((ok / nRep) * 100) + "% de reussite";
+        rdata.quiz.push({ question: a.question, pct: Math.round((ok / nRep) * 100), options: opts.map((o) => ({ label: o.label, n: cnt[o.id] ?? 0, correct: a.multi ? o.is_correct : o.id === a.correct_id })) });
+      } else if (a.kind === "poll") {
+        const cnt = {};
+        for (let i = 0; i < nRep; i++) { const o = opts[rnd(Math.max(1, opts.length))]; cnt[o.id] = (cnt[o.id] ?? 0) + 1; }
+        let bl = null; let bn = 0;
+        opts.forEach((o) => { if ((cnt[o.id] ?? 0) > bn) { bn = cnt[o.id]; bl = o.label; } });
+        extra = bl ? "Top : " + bl : "";
+        rdata.poll.push({ question: a.question, options: opts.map((o) => ({ label: o.label, n: cnt[o.id] ?? 0, correct: false })) });
+      } else if (a.kind === "rank") {
+        const sums = {}; const nums = {};
+        for (let i = 0; i < nRep; i++) {
+          const order = [...opts].sort(() => Math.random() - 0.5);
+          order.forEach((o, idx) => { sums[o.id] = (sums[o.id] ?? 0) + idx + 1; nums[o.id] = (nums[o.id] ?? 0) + 1; });
+        }
+        extra = nRep + " classements";
+        rdata.rank.push({ question: a.question, items: opts.map((o) => ({ label: o.label, avg: (sums[o.id] ?? 0) / Math.max(1, nums[o.id] ?? 1) })) });
+      } else if (a.kind === "rating") {
+        const hist = [0, 0, 0, 0, 0];
+        for (let i = 0; i < nRep; i++) { hist[rnd(5)]++; }
+        const avg = hist.reduce((s2, n, i) => s2 + n * (i + 1), 0) / nRep;
+        extra = "Moyenne : " + avg.toFixed(1) + "/5";
+        rdata.rating.push({ question: a.question, avg, hist });
+      } else {
+        const POOL = ["liberte", "art", "science", "reforme", "humanisme", "peinture", "florence", "genie", "decouverte", "imprimerie", "europe", "lumieres"];
+        const cnt = {};
+        const nb = 6 + rnd(6);
+        for (let i = 0; i < nb; i++) { const w = POOL[rnd(POOL.length)]; cnt[w] = (cnt[w] ?? 0) + 1; }
+        const words = Object.entries(cnt).sort((x, y) => y[1] - x[1]);
+        extra = words.length ? "Dominant : " + words[0][0] : "";
+        (rdata[a.kind] ?? []).push({ question: a.question, words });
+      }
+      pp.push({ kind: a.kind, question: a.question, n: nRep, extra });
+    }
+    const st = NICKS.map((nm, i) => {
+      const answered = Math.max(1, acts.length - rnd(3));
+      const correct = Math.max(0, Math.min(tot, Math.round(tot * (0.3 + Math.random() * 0.6))));
+      const team = 1 + (i % 4);
+      const k = String(team);
+      const p = tmS.get(k) || { nb: 0, correct: 0 };
+      p.nb++;
+      p.correct += correct > 0 ? 1 : 0;
+      tmS.set(k, p);
+      return [nm, answered, correct, tot];
+    }).sort((x, y) => y[2] - x[2] || y[1] - x[1]).slice(0, 20);
+    setStats(st);
+    setTstats([...tmS.entries()].sort((x, y) => y[1].correct - x[1].correct).map(([k, p]) => [parseInt(k, 10), p.nb, p.correct, tot]));
+    setPstats([pp, maxp]);
+    setRecapData(rdata);
+    setRecapView("general");
+    setRecapFocus(null);
+    setEndRecap(true);
+    setMsg("Apercu demo genere : reponses simulees, aucune donnee reelle modifiee.");
+  };
 
   async function showBoard() {
     const quizzes = acts.filter((a) => a.kind === "quiz");
@@ -1024,6 +1192,8 @@ const [music, setMusic] = useState(false);
         )}
         {endRecap && (
           <div className="recap">
+            {recapView === "general" && (
+            <>
             <h3>Scores finaux par participant (quiz)</h3>
             {tstats && tstats.length > 0 && (
               <div>
@@ -1041,16 +1211,35 @@ const [music, setMusic] = useState(false);
             )}
             {pstats && pstats[0] && pstats[0].length > 0 && (
               <div>
-                <h3 style={{ marginTop: "8px" }}>Participation par question</h3>
-                {pstats[0].map(([q, n], i) => (
-                  <div key={i} className="row spread" style={{ alignItems: "center", gap: "10px", marginBottom: "6px" }}>
-                    <span style={{ minWidth: "140px" }}>{i + 1}. {(q || "").slice(0, 22)}</span>
-                    <div className="bar-track" style={{ flex: 1 }}>
-                      <div className="bar-fill" style={{ width: Math.round((n / pstats[1]) * 100) + "%" }}></div>
-                    </div>
-                    <b>{n}</b>
-                  </div>
-                ))}
+                <h3 style={{ marginTop: "8px" }}>Resultats par type de question</h3>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: "10px", marginTop: "10px" }}>
+                  {["quiz", "poll", "rank", "cloud", "open", "rating"].map((k) => {
+                    const qs = recapData?.[k] ?? [];
+                    if (!qs.length) return null;
+                    const cols = { quiz: "#f59e0b", poll: "#22c55e", rank: "#a855f7", cloud: "#0ea5e9", rating: "#ef4444", open: "#6366f1" };
+                    const labs = { quiz: "Quiz", poll: "Sondages", rank: "Classements", cloud: "Nuees de mots", rating: "Jauges 1-5", open: "Textes libres" };
+                    let stat = qs.length + " question" + (qs.length > 1 ? "s" : "");
+                    if (k === "quiz") {
+                      const wa = qs.filter((q) => q.pct != null);
+                      if (wa.length) stat += " - " + Math.round(wa.reduce((s2, q) => s2 + q.pct, 0) / wa.length) + "% de reussite moyenne";
+                    } else if (k === "rating") {
+                      const av = qs.filter((q) => q.avg != null);
+                      if (av.length) stat += " - moyenne " + (av.reduce((s2, q) => s2 + q.avg, 0) / av.length).toFixed(1) + "/5";
+                    } else if (k === "cloud" || k === "open") {
+                      const nw = qs.reduce((s2, q) => s2 + ((q.words ?? []).reduce((s3, w) => s3 + w[1], 0)), 0);
+                      stat += " - " + nw + " mot" + (nw > 1 ? "s" : "");
+                    } else {
+                      const nr = qs.reduce((s2, q) => s2 + (q.options ?? []).reduce((s3, o) => s3 + o.n, 0), 0);
+                      stat += " - " + nr + " reponse" + (nr > 1 ? "s" : "");
+                    }
+                    return (
+                      <div key={k} className="card" style={{ padding: "14px", cursor: "pointer", borderColor: cols[k], gap: "6px" }} onClick={() => { setRecapView(k); setRecapFocus(null); }}>
+                        <p className="grp-t" style={{ color: cols[k], margin: 0 }}>{labs[k]}</p>
+                        <b style={{ display: "block" }}>{stat}</b>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
             {stats && stats.length === 0 && <p className="muted">Aucune reponse.</p>}
@@ -1063,6 +1252,153 @@ const [music, setMusic] = useState(false);
                 <b>{correct}/{tot}</b>
               </div>
             ))}
+            </>
+            )}
+            <div className="row gap" style={{ marginTop: "14px", flexWrap: "wrap" }}>
+              {["general", "quiz", "poll", "rank", "cloud", "rating", "open"].map((k) => (
+                <button key={k} className={"btn slim" + (recapView === k ? " primary" : "")} onClick={() => { setRecapView(k); setRecapFocus(null); }}>
+                  {k === "general" ? "Vue generale" : k === "quiz" ? "Quiz" : k === "poll" ? "Sondages" : k === "rank" ? "Classements" : k === "cloud" ? "Nuees" : k === "rating" ? "Jauges" : "Textes"}
+                </button>
+              ))}
+            </div>
+            {recapData && recapView !== "general" && (
+              <div>
+                {(recapData[recapView] ?? []).length === 0 && <p className="muted">Aucune question de ce type dans la seance.</p>}
+                {recapFocus != null && (
+                  <div className="row gap" style={{ marginTop: "8px" }}>
+                    <button className="btn slim" onClick={() => { setRecapView("general"); setRecapFocus(null); }}>Retour au sommaire</button>
+                  </div>
+                )}
+                {(recapFocus != null ? [(recapData[recapView] ?? [])[recapFocus]] : (recapData[recapView] ?? [])).filter(Boolean).map((q, qi) => (
+                  <div key={qi} className="card" style={{ marginTop: "10px" }}>
+                    <b>{qi + 1}. {q.question}</b>
+                    {recapView === "quiz" && (
+                      <div>
+                        <p className="grp-t">{q.pct != null ? q.pct + "% de reussite" : "Aucune reponse"}</p>
+                        {(q.options ?? []).map((o, oi) => (
+                          <div key={oi} className="row gap" style={{ alignItems: "center", gap: "8px", marginBottom: "6px" }}>
+                            <span style={{ minWidth: "160px", color: o.correct ? "#22c55e" : "#f1f5f9", fontWeight: o.correct ? 800 : 400 }}>{o.correct ? "V " : ""}{o.label}</span>
+                            <div className="bar-track" style={{ flex: 1 }}>
+                              <div className="bar-fill" style={{ width: (o.n / Math.max(1, ...((q.options ?? []).map((x) => x.n)))) * 100 + "%", background: o.correct ? "#22c55e" : "#6366f1" }}></div>
+                            </div>
+                            <b>{o.n}</b>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {recapView === "poll" && (
+                      <div style={{ textAlign: "center" }}>
+                        <svg width="540" height="540" viewBox="0 0 84 84" style={{ maxWidth: "100%", display: "inline-block" }}>
+                          {(() => {
+                            const tot2 = (q.options ?? []).reduce((s2, o) => s2 + o.n, 0);
+                            const cols = ["#6366f1", "#f59e0b", "#22c55e", "#ef4444", "#a855f7", "#0ea5e9"];
+                            let acc = 0;
+                            return (q.options ?? []).map((o, oi) => {
+                              if (!tot2) return null;
+                              const dash = (o.n / tot2) * 100;
+                              const el = <circle key={oi} r="15.9155" cx="42" cy="42" fill="none" stroke={cols[oi % cols.length]} strokeWidth="8" strokeDasharray={dash + " " + (100 - dash)} strokeDashoffset={25 - acc} />;
+                              acc += dash;
+                              return el;
+                            });
+                          })()}
+                        {(q.options ?? []).map((o, oi) => {
+                          const tot2 = (q.options ?? []).reduce((s2, x2) => s2 + x2.n, 0);
+                          if (!tot2) return null;
+                          const cols2 = ["#6366f1", "#f59e0b", "#22c55e", "#ef4444", "#a855f7", "#0ea5e9"];
+                          const parts = (q.options ?? []).map((x2) => (x2.n / tot2) * 100);
+                          let acc2 = 0;
+                          for (let j2 = 0; j2 < oi; j2++) acc2 += parts[j2];
+                          const mid = (acc2 + parts[oi] / 2) * 3.6 * (Math.PI / 180);
+                          const big = parts[oi] >= 12;
+                          const nx = 42 + (big ? 17 : 27) * Math.sin(mid);
+                          const ny = 42 - (big ? 17 : 27) * Math.cos(mid);
+                          return (
+                            <g key={oi}>
+                              <text x={42 + 27 * Math.sin(mid)} y={42 - 27 * Math.cos(mid)} fill={cols2[oi % cols2.length]} fontSize="3.3" fontWeight="700" textAnchor="middle" dominantBaseline="middle">{(o.label || "").slice(0, 14)}{big ? "" : " " + o.n}</text>
+                              {big ? (
+                                <text x={nx} y={ny} fill="#ffffff" fontSize="3.6" fontWeight="800" textAnchor="middle" dominantBaseline="middle">{o.n}</text>
+                              ) : null}
+                            </g>
+                          );
+                        })}
+                        </svg>
+                      </div>
+                    )}
+                    {recapView === "rank" && (
+                      <svg width="720" height="720" viewBox="0 0 460 460" style={{ maxWidth: "100%", display: "block", margin: "0 auto" }}>
+                        {(() => {
+                          const items = q.items ?? [];
+                          const sortedItems = items.filter((x2) => x2.avg != null).sort((a, b) => a.avg - b.avg);
+                          const rankOf = new Map(sortedItems.map((x2, si) => [x2.label, si]));
+                          const MEDC = ["#f59e0b", "#94a3b8", "#b45309", "#6366f1"];
+                          const colOf = (lb) => MEDC[Math.min(rankOf.get(lb) ?? 3, 3)];
+                          const nb = items.length || 1;
+                          const cx = 230, cy = 230, R = 130;
+                          const ang = (i) => (2 * Math.PI * i) / nb - Math.PI / 2;
+                          const val = (it) => (it.avg == null ? 0 : Math.max(0, Math.min(1, 1 - (it.avg - 1) / Math.max(1, nb - 1))));
+                          const grid = [0.25, 0.5, 0.75, 1].map((g, gi) => (
+                            <polygon key={gi} points={items.map((_, i) => { const r = R * g; return (cx + r * Math.cos(ang(i))) + "," + (cy + r * Math.sin(ang(i))); }).join(" ")} fill="none" stroke="#334155" strokeWidth="1" />
+                          ));
+                          const axes = items.map((_, i) => (
+                            <line key={i} x1={cx} y1={cy} x2={cx + R * Math.cos(ang(i))} y2={cy + R * Math.sin(ang(i))} stroke="#334155" strokeWidth="1" />
+                          ));
+                          const poly = items.length ? (
+                            <polygon points={items.map((it, i) => { const r = R * (0.15 + 0.85 * val(it)); return (cx + r * Math.cos(ang(i))) + "," + (cy + r * Math.sin(ang(i))); }).join(" ")} fill="rgba(99, 102, 241, 0.35)" stroke="#6366f1" strokeWidth="2" />
+                          ) : null;
+                          const dots = items.map((it, i) => { const r = R * (0.15 + 0.85 * val(it)); return <circle key={i} cx={cx + r * Math.cos(ang(i))} cy={cy + r * Math.sin(ang(i))} r="4" fill={colOf(it.label)} />; });
+                          const labels = items.map((it, i) => (
+                            <text key={i} x={cx + (R + 28) * Math.cos(ang(i))} y={cy + (R + 28) * Math.sin(ang(i))} fill={colOf(it.label)} fontSize="12" fontWeight="700" textAnchor="middle">{it.label.slice(0, 16)}{(it.avg != null ? " (" + it.avg.toFixed(1) + ")" : "")}</text>
+                          ));
+                          return [grid, axes, poly, dots, labels];
+                        })()}
+                      </svg>
+                    )}
+                    {recapView === "rank" && (
+                      <div style={{ marginTop: "10px", maxWidth: "760px", margin: "0 auto", fontSize: "17px" }}>
+                        <p className="grp-t">Podium (position moyenne)</p>
+                        {[...(q.items ?? [])].filter((it) => it.avg != null).sort((a, b) => a.avg - b.avg).map((it, i) => (
+                          <div key={i} className="row gap" style={{ alignItems: "center", gap: "8px", marginBottom: "6px" }}>
+                            <span style={{ minWidth: "220px", fontWeight: i < 3 ? 800 : 400, color: ["#f59e0b", "#94a3b8", "#b45309", "#6366f1"][Math.min(i, 3)] }}>{i === 0 ? "1er " : i === 1 ? "2e " : i === 2 ? "3e " : ""}{it.label}</span>
+                            <div className="bar-track" style={{ flex: 1, height: "18px" }}>
+                              <div className="bar-fill" style={{ width: Math.max(4, ((q.items.length - it.avg) / Math.max(1, q.items.length - 1)) * 100) + "%", background: ["#f59e0b", "#94a3b8", "#b45309", "#6366f1"][Math.min(i, 3)] }}></div>
+                            </div>
+                            <b style={{ color: ["#f59e0b", "#94a3b8", "#b45309", "#6366f1"][Math.min(i, 3)] }}>{it.avg.toFixed(1)}</b>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {recapView === "cloud" && (
+                      <div className="row gap" style={{ flexWrap: "wrap", alignItems: "center", justifyContent: "center" }}>
+                        {(q.words ?? []).map(([w, n], wi) => (
+                          <span key={wi} style={{ fontSize: (0.9 + n * 0.35) + "rem", fontWeight: 800, color: ["#6366f1", "#f59e0b", "#22c55e", "#ef4444", "#a855f7", "#0ea5e9"][wi % 6] }}>{w}</span>
+                        ))}
+                      </div>
+                    )}
+                    {recapView === "open" && (
+                      <div className="row gap" style={{ flexWrap: "wrap", alignItems: "center" }}>
+                        {(q.words ?? []).map(([w, n], wi) => (
+                          <span key={wi} className="grp grp-a" style={{ fontSize: (0.9 + n * 0.12) + "rem" }}>{w} <b>{n}</b></span>
+                        ))}
+                      </div>
+                    )}
+                    {recapView === "rating" && (
+                      <div>
+                        <p className="grp-t">{q.avg != null ? "Moyenne : " + q.avg.toFixed(1) + "/5" : "Aucune reponse"}</p>
+                        <div className="row gap" style={{ alignItems: "flex-end", gap: "10px" }}>
+                          {(q.hist ?? []).map((n, i) => (
+                            <div key={i} style={{ textAlign: "center" }}>
+                              <div style={{ width: "34px", background: "#6366f1", height: Math.max(2, (n / Math.max(1, ...((q.hist ?? [1])))) * 70) + "px", borderRadius: "6px" }}></div>
+                              <b className="small">{i + 1}</b>
+                              <span className="muted small" style={{ display: "block" }}>{n}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1138,6 +1474,7 @@ const [music, setMusic] = useState(false);
             <span className="grp-t">Bilan</span>
             <button className="btn bilan" onClick={showBoard}>Classement</button>
             <button className="btn bilan" onClick={showStats}>Stats eleves</button>
+            <button className="btn bilan" onClick={demoRecap}>Demo</button>
             <button className="btn bilan" onClick={exportCSV}>Export CSV</button>
             <button className="btn bilan" onClick={exportPDF}>Rapport PDF</button>
             {current.kind === "quiz" && revealed && totalVotes > 0 && (() => {
