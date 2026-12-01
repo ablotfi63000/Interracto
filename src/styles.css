@@ -258,3 +258,6 @@ body.light .hosttitle { color: #d97706; }
 @keyframes podfade { to { opacity: 1; } }
 @keyframes podglow { 0%,100% { filter: brightness(1); } 50% { filter: brightness(1.25); } }
 @media (prefers-reduced-motion: reduce) { .podblock, .podhead { animation: none !important; transform: none; opacity: 1; } }
+
+/* PODCONF128 confettis centrees */
+.podconf { top: 0; left: 0; width: 100%; height: 100%; }
