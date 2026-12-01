@@ -1504,7 +1504,7 @@ const [music, setMusic] = useState(false);
 
       <div className={"card screen" + (screenLight ? " screenlight" : "") + (fsOn ? " fs" : "")} onDoubleClick={() => setFsOn((v) => !v)}>
           <button className="btn slim" style={{ position: "absolute", top: "8px", left: "14px", zIndex: 5 }} onClick={() => { const v = !screenLight; setScreenLight(v); localStorage.setItem("interacto_screenlight", v ? "light" : "dark"); }}>{screenLight ? "Fond sombre" : "Fond clair"}</button>
-          <div className="credit">Conçu par Dr A. BELHAKEM · <span className="muted small">ver T18conf</span></div>
+          <div className="credit">Conçu par Dr A. BELHAKEM · <span className="muted small">ver T19col</span></div>
         {liveTeams !== null && (
           <div className="podium">
             <p className="podtitle">Concours par equipes</p>
@@ -1587,7 +1587,7 @@ const [music, setMusic] = useState(false);
                     const kws = (current.keywords || "").split(",").map((x) => x.trim()).filter(Boolean);
                     const hit = kws.some((kw) => norm(forms[w] || w).includes(norm(kw)));
                     return (
-                      <p key={w} className={hit ? "ok-msg" : "muted"} style={{ marginBottom: "6px", textAlign: "left" }}>
+                      <p key={w} className={hit ? "ok-msg" : "muted"} style={{ marginBottom: "6px", textAlign: "left", color: hit ? undefined : WCOL[w.split("").reduce((s2, ch) => s2 + ch.charCodeAt(0), 0) % WCOL.length] }}>
                         {hit ? "OK - " : ""}{forms[w] || w} ({n})
                       </p>
                     );
@@ -1605,7 +1605,7 @@ const [music, setMusic] = useState(false);
                     return (
                       <div key={v} className="bar-row">
                         <span className="bar-label">{v} etoile{v > 1 ? "s" : ""}</span>
-                        <div className="bar-track"><div className="bar-fill" style={{ width: pct + "%" }}></div></div>
+                        <div className="bar-track"><div className="bar-fill" style={{ width: pct + "%", background: ["#ef4444", "#f97316", "#fbbf24", "#84cc16", "#22c55e"][5 - v] }}></div></div>
                         <span className="bar-n">{n} ({pct}%)</span>
                       </div>
                     );
@@ -1836,7 +1836,7 @@ const [music, setMusic] = useState(false);
                     {recapView === "open" && (
                       <div className="row gap" style={{ flexWrap: "wrap", alignItems: "center" }}>
                         {(q.words ?? []).map(([w, n], wi) => (
-                          <span key={wi} className="grp grp-a" style={{ fontSize: (0.9 + n * 0.12) + "rem" }}>{w} <b>{n}</b></span>
+                          <span key={wi} className="grp grp-a" style={{ fontSize: (0.9 + n * 0.12) + "rem", color: ["#6366f1", "#f59e0b", "#22c55e", "#ef4444", "#a855f7", "#0ea5e9"][wi % 6] }}>{w} <b>{n}</b></span>
                         ))}
                       </div>
                     )}
@@ -1846,7 +1846,7 @@ const [music, setMusic] = useState(false);
                         <div className="row gap" style={{ alignItems: "flex-end", gap: "10px" }}>
                           {(q.hist ?? []).map((n, i) => (
                             <div key={i} style={{ textAlign: "center" }}>
-                              <div style={{ width: "34px", background: "#6366f1", height: Math.max(2, (n / Math.max(1, ...((q.hist ?? [1])))) * 70) + "px", borderRadius: "6px" }}></div>
+                              <div style={{ width: "34px", background: ["#ef4444", "#f97316", "#fbbf24", "#84cc16", "#22c55e"][i % 5], height: Math.max(2, (n / Math.max(1, ...((q.hist ?> [1])))) * 70) + "px", borderRadius: "6px" }}></div>
                               <b className="small">{i + 1}</b>
                               <span className="muted small" style={{ display: "block" }}>{n}</span>
                             </div>
