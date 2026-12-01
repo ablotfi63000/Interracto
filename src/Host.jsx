@@ -117,7 +117,7 @@ function HostInner({ code }) {
     await supabase.from("questions").update({ answered: true }).eq("id", q.id);
     await loadSession();
     loadStuQs();
-    setMsg("Question des étudiants transformee en nuee de mots, ajoutee en fin de seance.");
+    setMsg("Question des étudiants transformee en nuage de mots, ajoutee en fin de seance.");
   };
   const joinUrl = baseUrl() + "#/j/" + code;
 
@@ -856,7 +856,7 @@ function HostInner({ code }) {
   async function exportPDF() {
     const esc = (x) => (x ?? "").toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     if (recapData) {
-      const kindLabel2 = (k) => k === "poll" ? "Sondage" : k === "quiz" ? "Quiz" : k === "cloud" ? "Nuee de mots" : k === "rank" ? "Classement" : k === "open" ? "Texte libre" : k === "rating" ? "Jauge 1-5" : k;
+      const kindLabel2 = (k) => k === "poll" ? "Sondage" : k === "quiz" ? "Quiz" : k === "cloud" ? "Nuage de mots" : k === "rank" ? "Classement" : k === "open" ? "Texte libre" : k === "rating" ? "Jauge 1-5" : k;
       const rowBar2 = (label, n, tot, good) => {
         const pct = tot ? Math.round((n / tot) * 100) : 0;
         return "<div class='rrow'><span class='rlab'>" + (good ? "OK " : "") + label + "</span><span class='rtrack'><span class='rfill" + (good ? " good" : "") + "' style='width:" + pct + "%'></span></span><span class='rnum'>" + n + " (" + pct + "%)</span></div>";
@@ -902,7 +902,7 @@ function HostInner({ code }) {
     (allOpts ?? []).forEach((o) => { if (!optByAct.has(o.activity_id)) optByAct.set(o.activity_id, []); optByAct.get(o.activity_id).push(o); });
     const respByAct = new Map();
     (resps ?? []).forEach((r) => { if (!respByAct.has(r.activity_id)) respByAct.set(r.activity_id, []); respByAct.get(r.activity_id).push(r); });
-    const kindLabel = (k) => k === "poll" ? "Sondage" : k === "quiz" ? "Quiz" : k === "cloud" ? "Nuee de mots" : k === "rank" ? "Classement" : k === "open" ? "Texte libre" : k === "rating" ? "Jauge 1-5" : k;
+    const kindLabel = (k) => k === "poll" ? "Sondage" : k === "quiz" ? "Quiz" : k === "cloud" ? "Nuage de mots" : k === "rank" ? "Classement" : k === "open" ? "Texte libre" : k === "rating" ? "Jauge 1-5" : k;
     const rowBar = (label, n, tot, good) => {
       const pct = tot ? Math.round((n / tot) * 100) : 0;
       return "<div class='rrow'><span class='rlab'>" + (good ? "OK " : "") + label + "</span><span class='rtrack'><span class='rfill" + (good ? " good" : "") + "' style='width:" + pct + "%'></span></span><span class='rnum'>" + n + " (" + pct + "%)</span></div>";
@@ -1716,7 +1716,7 @@ const [music, setMusic] = useState(false);
             <div className="row gap" style={{ marginTop: "14px", flexWrap: "wrap" }}>
               {["general", "quiz", "poll", "rank", "cloud", "rating", "open"].map((k) => (
                 <button key={k} className={"btn slim" + (recapView === k ? " primary" : "")} onClick={() => { setRecapView(k); setRecapFocus(null); }}>
-                  {k === "general" ? "Vue generale" : k === "quiz" ? "Quiz" : k === "poll" ? "Sondages" : k === "rank" ? "Classements" : k === "cloud" ? "Nuees" : k === "rating" ? "Jauges" : "Textes"}
+                  {k === "general" ? "Vue generale" : k === "quiz" ? "Quiz" : k === "poll" ? "Sondages" : k === "rank" ? "Classements" : k === "cloud" ? "Nuages" : k === "rating" ? "Jauges" : "Textes"}
                 </button>
               ))}
             </div>
@@ -1836,7 +1836,7 @@ const [music, setMusic] = useState(false);
                     {recapView === "open" && (
                       <div className="row gap" style={{ flexWrap: "wrap", alignItems: "center" }}>
                         {(q.words ?? []).map(([w, n], wi) => (
-                          <span key={wit className="grp grp-a" style={{ fontSize: (0.9 + n * 0.12) + "rem", color: ["#6366f1", "#f59e0b", "#22c55e", "#ef4444", "#a855f7", "#0ea5e9"][wi % 6], background: ["rgba(99,102,241,0.15)", "rgba(245,158,11,0.15)", "rgba(34,197,94,0.15)", "rgba(239,68,68,0.15)", "rgba(168,85,247,0.15)", "rgba(14,165,233,0.15)"][wi % 6], border: "1px solid " + ["rgba(99,102,241,0.5)", "rgba(245,158,11,0.5)", "rgba(34,197,94,0.5)", "rgba(239,68,68,0.5)", "rgba(168,85,247,0.5)", "rgba(14,165,233,0.5)"][wi % 6] }}>{w} <b>{n}</b></span>
+                          <span key={wi} className="grp grp-a" style={{ fontSize: (0.9 + n * 0.12) + "rem", color: ["#6366f1", "#f59e0b", "#22c55e", "#ef4444", "#a855f7", "#0ea5e9"][wi % 6], background: ["rgba(99,102,241,0.15)", "rgba(245,158,11,0.15)", "rgba(34,197,94,0.15)", "rgba(239,68,68,0.15)", "rgba(168,85,247,0.15)", "rgba(14,165,233,0.15)"][wi % 6], border: "1px solid " + ["rgba(99,102,241,0.5)", "rgba(245,158,11,0.5)", "rgba(34,197,94,0.5)", "rgba(239,68,68,0.5)", "rgba(168,85,247,0.5)", "rgba(14,165,233,0.5)"][wi % 6] }}>{w} <b>{n}</b></span>
                         ))}
                       </div>
                     )}
