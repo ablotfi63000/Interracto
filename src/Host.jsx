@@ -1504,7 +1504,7 @@ const [music, setMusic] = useState(false);
 
       <div className={"card screen" + (screenLight ? " screenlight" : "") + (fsOn ? " fs" : "")} onDoubleClick={() => setFsOn((v) => !v)}>
           <button className="btn slim" style={{ position: "absolute", top: "8px", left: "14px", zIndex: 5 }} onClick={() => { const v = !screenLight; setScreenLight(v); localStorage.setItem("interacto_screenlight", v ? "light" : "dark"); }}>{screenLight ? "Fond sombre" : "Fond clair"}</button>
-          <div className="credit">Conçu par Dr A. BELHAKEM · <span className="muted small">ver T15</span></div>
+          <div className="credit">Conçu par Dr A. BELHAKEM · <span className="muted small">ver T17pod</span></div>
         {liveTeams !== null && (
           <div className="podium">
             <p className="podtitle">Concours par equipes</p>
