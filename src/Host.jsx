@@ -4,7 +4,7 @@ import { supabase, baseUrl } from "./lib/supabase.js";
 import Login from "./Login.jsx";
 
 const norm = (w) =>
-  (w ?? "").toString().trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[.,;:!?'"«»()]/g, "");
+  (w ?? "").toString().trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[.,;:!?'"«»()]/g, "").replace(/^(.{3,}[^s])s$/, "$1");
 
 export default function Host(props) {
   const [me, setMe] = useState(undefined);
@@ -1053,7 +1053,7 @@ function HostInner({ code }) {
         extra = vals.length ? "Moyenne : " + (vals.reduce((s2, v) => s2 + v, 0) / vals.length).toFixed(1) + "/5" : "";
       } else {
         const c = {};
-        rs.forEach((r) => { const w = (r.word || "").trim().toLowerCase(); if (w) c[w] = (c[w] ?? 0) + 1; });
+        rs.forEach((r) => { const w = norm(r.word || ""); if (w) c[w] = (c[w] ?? 0) + 1; });
         const top = Object.entries(c).sort((x, y) => y[1] - x[1])[0];
         extra = top ? "Dominant : " + top[0] : "";
       }
@@ -1071,7 +1071,7 @@ function HostInner({ code }) {
       }
       if (kind === "cloud" || kind === "open") {
         const c = {};
-        rs.forEach((r) => { const w = (r.word || "").trim().toLowerCase(); if (w) c[w] = (c[w] ?? 0) + 1; });
+        rs.forEach((r) => { const w = norm(r.word || ""); if (w) c[w] = (c[w] ?? 0) + 1; });
         return { ...base, words: Object.entries(c).sort((x, y) => y[1] - x[1]).slice(0, 25) };
       }
       if (kind === "rank") {
