@@ -102,7 +102,7 @@ export default function Home() {
     <div className="wrap center">
       <div className="card narrow">
         <div className="row spread" style={{ alignItems: "center" }}>
-          <h1>Interacto <span className="byline">By Dr A. BELHAKEM</span></h1>
+          <h1>Interacto <span className="ver">1.1</span> <span className="byline">By Dr A. BELHAKEM</span></h1>
           <button
             className="btn slim"
             onClick={() => { const v = !light; setLight(v); localStorage.setItem("interacto_theme", v ? "light" : "dark"); }}

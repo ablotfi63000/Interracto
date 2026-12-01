@@ -887,7 +887,7 @@ function HostInner({ code }) {
         pr.push("<div class='q'><h2>" + (i + 1) + ". [" + kindLabel2(k) + "] " + esc(q.question) + "</h2>" + body + "</div>");
       });
       const css2 = "body{font-family:-apple-system,Arial,sans-serif;max-width:760px;margin:24px auto;padding:0 18px;color:#0f172a;background:#ffffff}h1{font-size:22px;margin-bottom:2px}.meta{color:#64748b;font-size:12px;margin:2px 0 14px}.q{page-break-inside:avoid;border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;margin-bottom:14px}h2{font-size:16px;margin:0 0 6px}.rrow{display:flex;align-items:center;gap:8px;margin:4px 0}.rlab{flex:0 0 38%;text-align:right;font-size:13px}.rtrack{flex:1;height:14px;background:#eef2f7;border-radius:7px;overflow:hidden}.rfill{display:block;height:100%;background:#818cf8;border-radius:7px}.rfill.good{background:#16a34a}.rnum{flex:0 0 84px;font-size:12px;font-weight:600}.words{line-height:1.7}.none{color:#94a3b8;font-style:italic}@media print{body{margin:0;max-width:none}}";
-      const html2 = "<html><head><title>Rapport Interacto " + esc(code) + "</title><style>" + css2 + "</style></head><body>" + pr.join("") + "<p class='meta'>Concu par Dr A. BELHAKEM - Interacto</p></body></html>";
+      const html2 = "<html><head><title>Rapport Interacto " + esc(code) + "</title><style>" + css2 + "</style></head><body>" + pr.join("") + "<p class='meta'>Concu par Dr A. BELHAKEM - Interacto - version 1.1</p></body></html>";
       const blob2 = new Blob([html2], { type: "text/html" });
       const url2 = URL.createObjectURL(blob2);
       const w2 = window.open(url2, "_blank");
@@ -953,7 +953,7 @@ function HostInner({ code }) {
       parts.push("<div class='q'><h2>" + (i + 1) + ". [" + kindLabel(a.kind) + "] " + esc(a.question) + "</h2>" + (a.category ? "<p class='meta'>Categorie : " + esc(a.category) + "</p>" : "") + body + (a.explanation ? "<p class='expl'><b>Explication :</b> " + esc(a.explanation) + "</p>" : "") + "</div>");
     });
     const cssR = "body{font-family:-apple-system,Arial,sans-serif;max-width:760px;margin:24px auto;padding:0 18px;color:#0f172a;background:#ffffff}h1{font-size:22px;margin-bottom:2px}.meta{color:#64748b;font-size:12px;margin:2px 0 14px}.q{page-break-inside:avoid;border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;margin-bottom:14px}h2{font-size:16px;margin:0 0 6px}.rrow{display:flex;align-items:center;gap:8px;margin:4px 0}.rlab{flex:0 0 38%;text-align:right;font-size:13px;overflow:hidden;text-overflow:ellipsis}.rtrack{flex:1;height:14px;background:#eef2f7;border-radius:7px;overflow:hidden}.rfill{display:block;height:100%;background:#818cf8;border-radius:7px}.rfill.good{background:#16a34a}.rnum{flex:0 0 84px;font-size:12px;font-weight:600}.words{line-height:1.7}.none{color:#94a3b8;font-style:italic}.expl{margin-top:8px;background:#eef2ff;border-left:3px solid #6366f1;padding:6px 10px;border-radius:6px;font-size:13px}@media print{body{margin:0;max-width:none}}";
-    const htmlR = "<html><head><title>Rapport Interacto " + esc(code) + "</title><style>" + cssR + "</style></head><body>" + parts.join("") + "<p class='meta'>Concu par Dr A. BELHAKEM - Interacto</p></body></html>";
+    const htmlR = "<html><head><title>Rapport Interacto " + esc(code) + "</title><style>" + cssR + "</style></head><body>" + parts.join("") + "<p class='meta'>Concu par Dr A. BELHAKEM - Interacto - version 1.1</p></body></html>";
     const blobR = new Blob([htmlR], { type: "text/html" });
     const urlR = URL.createObjectURL(blobR);
     const w = window.open(urlR, "_blank");

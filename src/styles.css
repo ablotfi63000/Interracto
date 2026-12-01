@@ -236,3 +236,5 @@ body.light .hosttitle { color: #d97706; }
 .card.screen.fs { justify-content: flex-start; }
 .card.screen.fs > :first-child { margin-top: auto; }
 .card.screen.fs > :last-child { margin-bottom: auto; }
+/* VER117 */
+.ver { font-size: 11px; font-weight: 400; color: #7a8699; letter-spacing: 0.5px; margin-left: 2px; }
