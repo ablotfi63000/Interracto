@@ -26,6 +26,7 @@ export default function Participant({ code }) {
     return true;
   };
   const [word, setWord] = useState("");
+  const [offline, setOffline] = useState(false);
   const [picked, setPicked] = useState([]);
   const [shuffled, setShuffled] = useState([]);
   const [now, setNow] = useState(Date.now());
@@ -36,6 +37,13 @@ export default function Participant({ code }) {
   const WCOL = ["#f472b6", "#60a5fa", "#34d399", "#fbbf24", "#a78bfa", "#fb7185", "#2dd4bf", "#fb923c"];
   const pcol = (nm) => WCOL[(nm || "").split("").reduce((s2, ch) => s2 + ch.charCodeAt(0), 0) % WCOL.length];
   const [qToggle, setQToggle] = useState(false);
+  useEffect(() => {
+    const off = () => setOffline(true);
+    const on = () => setOffline(false);
+    window.addEventListener("offline", off);
+    window.addEventListener("online", on);
+    return () => { window.removeEventListener("offline", off); window.removeEventListener("online", on); };
+  }, []);
   const loadQs = async () => {
     if (!pres) return;
     const { data: qs } = await supabase.from("questions").select("*").eq("presentation_id", pres.id).order("votes", { ascending: false });
@@ -325,6 +333,7 @@ export default function Participant({ code }) {
 
   return (
     <div className="wrap mobile">
+      {offline && <div className="offbanner">Connexion perdue - tentative de reconnexion en cours...</div>}
       <p className="muted small">
         {code.slice(0, 3)} {code.slice(3)} {nickname ? "- " + nickname : ""} {team ? <span style={{ color: TCOLP[team - 1], fontWeight: 800 }}>[Equipe {team}]</span> : null}
       </p>
