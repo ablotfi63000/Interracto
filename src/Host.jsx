@@ -859,7 +859,7 @@ function HostInner({ code }) {
       const kindLabel2 = (k) => k === "poll" ? "Sondage" : k === "quiz" ? "Quiz" : k === "cloud" ? "Nuee de mots" : k === "rank" ? "Classement" : k === "open" ? "Texte libre" : k === "rating" ? "Jauge 1-5" : k;
       const rowBar2 = (label, n, tot, good) => {
         const pct = tot ? Math.round((n / tot) * 100) : 0;
-        return "<div class='rrow'><span class='rlab'>" + (good ? "&#10004; " : "") + label + "</span><span class='rtrack'><span class='rfill" + (good ? " good" : "") + "' style='width:" + pct + "%'></span></span><span class='rnum'>" + n + " (" + pct + "%)</span></div>";
+        return "<div class='rrow'><span class='rlab'>" + (good ? "OK " : "") + label + "</span><span class='rtrack'><span class='rfill" + (good ? " good" : "") + "' style='width:" + pct + "%'></span></span><span class='rnum'>" + n + " (" + pct + "%)</span></div>";
       };
       /* RECAPPDF116 */ const K = ["quiz", "poll", "rank", "cloud", "open", "rating"];
       const items = [];
@@ -874,7 +874,7 @@ function HostInner({ code }) {
       items.forEach(([k, q], i) => {
         let body = "";
         if (k === "cloud" || k === "open") {
-          body = q.words?.length ? "<p class='words'>" + q.words.map(([w, n]) => esc(String(w)) + " <b>(" + n + ")</b>").join(" &middot; ") + "</p>" : "<p class='none'>Aucune reponse.</p>";
+          body = q.words?.length ? "<p class='words'>" + q.words.map(([w, n]) => esc(String(w)) + " <b>(" + n + ")</b>").join(" - ") + "</p>" : "<p class='none'>Aucune reponse.</p>";
         } else if (k === "rating") {
           const tot2 = (q.hist ?? []).reduce((s2, x) => s2 + x, 0);
           body = "<p>Moyenne : <b>" + (q.avg != null ? Number(q.avg).toFixed(1) : "-") + "/5</b> (" + tot2 + " vote(s))</p>" + [1, 2, 3, 4, 5].map((v) => rowBar2(String(v) + " etoile" + (v > 1 ? "s" : ""), q.hist?.[v - 1] ?? 0, tot2)).join("");
@@ -887,8 +887,8 @@ function HostInner({ code }) {
         pr.push("<div class='q'><h2>" + (i + 1) + ". [" + kindLabel2(k) + "] " + esc(q.question) + "</h2>" + body + "</div>");
       });
       const css2 = "body{font-family:-apple-system,Arial,sans-serif;max-width:760px;margin:24px auto;padding:0 18px;color:#0f172a;background:#ffffff}h1{font-size:22px;margin-bottom:2px}.meta{color:#64748b;font-size:12px;margin:2px 0 14px}.q{page-break-inside:avoid;border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;margin-bottom:14px}h2{font-size:16px;margin:0 0 6px}.rrow{display:flex;align-items:center;gap:8px;margin:4px 0}.rlab{flex:0 0 38%;text-align:right;font-size:13px}.rtrack{flex:1;height:14px;background:#eef2f7;border-radius:7px;overflow:hidden}.rfill{display:block;height:100%;background:#818cf8;border-radius:7px}.rfill.good{background:#16a34a}.rnum{flex:0 0 84px;font-size:12px;font-weight:600}.words{line-height:1.7}.none{color:#94a3b8;font-style:italic}@media print{body{margin:0;max-width:none}}";
-      const html2 = "<html><head><title>Rapport Interacto " + esc(code) + "</title><style>" + css2 + "</style></head><body>" + pr.join("") + "<p class='meta'>Concu par Dr A. BELHAKEM - Interacto - version 1.1</p></body></html>";
-      const blob2 = new Blob([html2], { type: "text/html" });
+      const html2 = "<html><head><meta charset=\"utf-8\" /><title>Rapport Interacto " + esc(code) + (presTitle ? " - " + esc(presTitle) : "") + " - " + new Date().toISOString().slice(0, 10) + "</title><!-- META122 --><style>" + css2 + "</style></head><body>" + pr.join("") + "<p class='meta'>Concu par Dr A. BELHAKEM - Interacto - version 1.1</p></body></html>";
+      const blob2 = new Blob([html2], { type: "text/html;charset=utf-8" });
       const url2 = URL.createObjectURL(blob2);
       const w2 = window.open(url2, "_blank");
       if (!w2) { setMsg("Autorisez les fenetres surgissantes pour l export PDF."); return; }
@@ -905,7 +905,7 @@ function HostInner({ code }) {
     const kindLabel = (k) => k === "poll" ? "Sondage" : k === "quiz" ? "Quiz" : k === "cloud" ? "Nuee de mots" : k === "rank" ? "Classement" : k === "open" ? "Texte libre" : k === "rating" ? "Jauge 1-5" : k;
     const rowBar = (label, n, tot, good) => {
       const pct = tot ? Math.round((n / tot) * 100) : 0;
-      return "<div class='rrow'><span class='rlab'>" + (good ? "&#10004; " : "") + label + "</span><span class='rtrack'><span class='rfill" + (good ? " good" : "") + "' style='width:" + pct + "%'></span></span><span class='rnum'>" + n + " (" + pct + "%)</span></div>";
+      return "<div class='rrow'><span class='rlab'>" + (good ? "OK " : "") + label + "</span><span class='rtrack'><span class='rfill" + (good ? " good" : "") + "' style='width:" + pct + "%'></span></span><span class='rnum'>" + n + " (" + pct + "%)</span></div>";
     };
     let qTot = 0;
     let qOk = 0;
@@ -932,7 +932,7 @@ function HostInner({ code }) {
         const c = {};
         rs.forEach((r) => { const k = norm(r.word); c[k] = (c[k] ?? 0) + 1; });
         const items = Object.entries(c).sort((x, y) => y[1] - x[1]);
-        body = items.length ? "<p class='words'>" + items.map(([w, n]) => esc(w) + " <b>(" + n + ")</b>").join(" &middot; ") + "</p>" : "<p class='none'>Aucune reponse.</p>";
+        body = items.length ? "<p class='words'>" + items.map(([w, n]) => esc(w) + " <b>(" + n + ")</b>").join(" - ") + "</p>" : "<p class='none'>Aucune reponse.</p>";
       } else if (a.kind === "rating") {
         const vals = rs.map((r) => r.rating).filter((v) => v != null);
         const avg = vals.length ? (vals.reduce((s2, v) => s2 + v, 0) / vals.length).toFixed(1) : null;
@@ -953,8 +953,8 @@ function HostInner({ code }) {
       parts.push("<div class='q'><h2>" + (i + 1) + ". [" + kindLabel(a.kind) + "] " + esc(a.question) + "</h2>" + (a.category ? "<p class='meta'>Categorie : " + esc(a.category) + "</p>" : "") + body + (a.explanation ? "<p class='expl'><b>Explication :</b> " + esc(a.explanation) + "</p>" : "") + "</div>");
     });
     const cssR = "body{font-family:-apple-system,Arial,sans-serif;max-width:760px;margin:24px auto;padding:0 18px;color:#0f172a;background:#ffffff}h1{font-size:22px;margin-bottom:2px}.meta{color:#64748b;font-size:12px;margin:2px 0 14px}.q{page-break-inside:avoid;border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;margin-bottom:14px}h2{font-size:16px;margin:0 0 6px}.rrow{display:flex;align-items:center;gap:8px;margin:4px 0}.rlab{flex:0 0 38%;text-align:right;font-size:13px;overflow:hidden;text-overflow:ellipsis}.rtrack{flex:1;height:14px;background:#eef2f7;border-radius:7px;overflow:hidden}.rfill{display:block;height:100%;background:#818cf8;border-radius:7px}.rfill.good{background:#16a34a}.rnum{flex:0 0 84px;font-size:12px;font-weight:600}.words{line-height:1.7}.none{color:#94a3b8;font-style:italic}.expl{margin-top:8px;background:#eef2ff;border-left:3px solid #6366f1;padding:6px 10px;border-radius:6px;font-size:13px}@media print{body{margin:0;max-width:none}}";
-    const htmlR = "<html><head><title>Rapport Interacto " + esc(code) + "</title><style>" + cssR + "</style></head><body>" + parts.join("") + "<p class='meta'>Concu par Dr A. BELHAKEM - Interacto - version 1.1</p></body></html>";
-    const blobR = new Blob([htmlR], { type: "text/html" });
+    const htmlR = "<html><head><meta charset=\"utf-8\" /><title>Rapport Interacto " + esc(code) + (presTitle ? " - " + esc(presTitle) : "") + " - " + new Date().toISOString().slice(0, 10) + "</title><!-- META122 --><style>" + cssR + "</style></head><body>" + parts.join("") + "<p class='meta'>Concu par Dr A. BELHAKEM - Interacto - version 1.1</p></body></html>";
+    const blobR = new Blob([htmlR], { type: "text/html;charset=utf-8" });
     const urlR = URL.createObjectURL(blobR);
     const w = window.open(urlR, "_blank");
     if (!w) { setMsg("Autorisez les fenetres surgissantes pour l export PDF."); return; }
