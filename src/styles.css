@@ -261,3 +261,7 @@ body.light .hosttitle { color: #d97706; }
 
 /* PODCONF128 confettis centrees */
 .podconf { top: 0; left: 0; width: 100%; height: 100%; }
+
+/* OFFBANNER */
+.offbanner { position: fixed; top: 0; left: 0; right: 0; z-index: 1100; background: #ef4444; color: #ffffff; font-weight: 800; text-align: center; padding: 10px 14px; font-size: 17px; box-shadow: 0 4px 14px rgba(0,0,0,0.35); }
+body.light .offbanner { background: #dc2626; }

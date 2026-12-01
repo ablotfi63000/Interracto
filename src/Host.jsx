@@ -41,6 +41,7 @@ function HostInner({ code }) {
   }, [playing]);
   const [now, setNow] = useState(Date.now());
   const [online, setOnline] = useState(0);
+  const [offline, setOffline] = useState(false);
   const [msg, setMsg] = useState("");
   const [board, setBoard] = useState(null);
   const [stats, setStats] = useState(null);
@@ -209,6 +210,13 @@ function HostInner({ code }) {
     setCurrent({ ...act, options: opts ?? [] });
   }
 
+  useEffect(() => {
+    const off = () => setOffline(true);
+    const on = () => setOffline(false);
+    window.addEventListener("offline", off);
+    window.addEventListener("online", on);
+    return () => { window.removeEventListener("offline", off); window.removeEventListener("online", on); };
+  }, []);
   const loadSession = useCallback(async () => {
     const { data: pres } = await supabase
       .from("presentations")
@@ -277,7 +285,7 @@ function HostInner({ code }) {
       setOnline(Object.keys(ch.presenceState()).filter((k) => k !== "host" && k !== "tele").length);
     });
     ch.subscribe((status) => {
-      if (status === "SUBSCRIBED") ch.track({ role: "host" });
+      if (status === "SUBSCRIBED") { ch.track({ role: "host" }); setOffline(false); } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") { setOffline(true); }
     });
     return () => {
       supabase.removeChannel(ch);
@@ -1469,6 +1477,7 @@ const [music, setMusic] = useState(false);
 
   return (
     <div className="wrap hostwrap">
+      {offline && <div className="offbanner">Connexion perdue - tentative de reconnexion en cours...</div>}
       <div className="card">
         <div className="row spread wrap">
           <div>
