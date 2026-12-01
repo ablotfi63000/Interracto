@@ -279,6 +279,11 @@ export default function Participant({ code }) {
         <div className="card narrow">
           <h1>Rejoindre</h1>
           <p className="muted small">Session {code}</p>
+          {nickname && (
+            <p className="muted small">Ravi de vous revoir, <b>{nickname}</b> ! {/* REVOIR123 */}
+              <span style={{ textDecoration: "underline", cursor: "pointer", marginLeft: "6px" }} onClick={() => { localStorage.removeItem("interacto_name"); setNickname(""); }}>changer de pseudo</span>
+            </p>
+          )}
           <input
             className="input"
             placeholder="Votre pseudo (facultatif)"

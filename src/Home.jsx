@@ -50,7 +50,17 @@ export default function Home() {
   };
   const removeSession = async (c) => {
     if (!window.confirm("Supprimer la session " + c + " et toutes ses données ?")) return;
-    await supabase.from("presentations").delete().eq("code", c);
+    const { data: pres } = await supabase.from("presentations").select("id").eq("code", c).single();
+    if (!pres) { setError("Session introuvable."); return; }
+    const { data: acts } = await supabase.from("activities").select("id").eq("presentation_id", pres.id);
+    const ids = (acts ?? []).map((a) => a.id);
+    if (ids.length) { await supabase.from("responses").delete().in("activity_id", ids); await supabase.from("options").delete().in("activity_id", ids); }
+    const d1 = await supabase.from("activities").delete().eq("presentation_id", pres.id);
+    const d2 = await supabase.from("questions").delete().eq("presentation_id", pres.id);
+    const d3 = await supabase.from("reactions").delete().eq("presentation_id", pres.id);
+    const d4 = await supabase.from("presentations").delete().eq("id", pres.id);
+    const errD = d1.error || d2.error || d3.error || d4.error;
+    if (errD) { setError("Suppression impossible : " + errD.message); return; } /* DEL124 */
     setRecent((r) => r.filter((s) => s.code !== c));
   };
   const duplicateSession = async (c) => {
