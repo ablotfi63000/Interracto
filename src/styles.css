@@ -231,3 +231,8 @@ body.light .tele-item.on { background: #e0e7ff; border-color: #6366f1; }
 /* Titre de seance en orange a cote du code (page presentateur) */
 .hosttitle { color: #fbbf24; font-weight: 800; font-size: 22px; margin-left: 10px; letter-spacing: 0.3px; }
 body.light .hosttitle { color: #d97706; }
+
+/* Rustine 114 : plein ecran sans troncature du haut (marges auto = centrage safe) */
+.card.screen.fs { justify-content: flex-start; }
+.card.screen.fs > :first-child { margin-top: auto; }
+.card.screen.fs > :last-child { margin-bottom: auto; }
