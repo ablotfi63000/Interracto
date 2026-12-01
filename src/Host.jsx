@@ -1315,12 +1315,22 @@ const [music, setMusic] = useState(false);
         const v = !revealed;
         setRevealed(v);
         supabase.from("activities").update({ revealed: v }).eq("id", current.id).select().then(({ data: upd, error: rerr }) => setMsg(rerr ? "Erreur Afficher : " + rerr.message : upd && upd.length ? "Revele OK" : "Aucune ligne mise a jour"));
-      } else if (e.key === "ArrowLeft" && playing) {
+      } else if (e.key === "ArrowLeft") {
         e.preventDefault();
-        navRun(-1);
-      } else if (e.key === "ArrowRight" && playing) {
+        if (playing) { navRun(-1); }
+        else if (acts.length) {
+          const i = acts.findIndex((a) => a.id === current.id);
+          const tgt = acts[i - 1];
+          if (tgt) focusActivity(tgt); else setMsg("Premiere question.");
+        }
+      } else if (e.key === "ArrowRight") {
         e.preventDefault();
-        navRun(1);
+        if (playing) { navRun(1); }
+        else if (acts.length) {
+          const i = acts.findIndex((a) => a.id === current.id);
+          const tgt = acts[i + 1];
+          if (tgt) focusActivity(tgt); else setMsg("Derniere question.");
+        }
       } else if (playing && (e.key === "p" || e.key === "P")) {
         togglePause();
       } else if (e.key === "m" || e.key === "M") {
@@ -1331,7 +1341,7 @@ const [music, setMusic] = useState(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [current, playing, revealed, paused, music]);
+  }, [current, playing, revealed, paused, music, acts]);
   const musicRef = useRef(null);
   const MUSIC_NOTES = [261.63, 329.63, 392.0, 523.25, 392.0, 329.63, 293.66, 349.23, 440.0, 587.33, 440.0, 349.23, 261.63, 329.63, 392.0, 523.25, 659.25, 523.25, 392.0, 329.63];
   const toggleMusic = () => {
