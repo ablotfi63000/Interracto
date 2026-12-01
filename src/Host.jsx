@@ -98,7 +98,7 @@ function HostInner({ code }) {
   }, [presId]);
   const answerQ = async (q) => { await supabase.from("questions").update({ answered: !q.answered }).eq("id", q.id); loadStuQs(); };
   const delQ = async (q) => { await supabase.from("questions").delete().eq("id", q.id); loadStuQs(); };
-  const clearQs = async () => { if (!window.confirm("Effacer toutes les questions des eleves de la seance ?")) return; const { error } = await supabase.from("questions").delete().eq("presentation_id", presId); if (error) { setMsg("Nettoyage impossible : " + error.message); return; } setMsg("Questions des eleves nettoyees."); loadStuQs(); };
+  const clearQs = async () => { if (!window.confirm("Effacer toutes les questions des étudiants de la seance ?")) return; const { error } = await supabase.from("questions").delete().eq("presentation_id", presId); if (error) { setMsg("Nettoyage impossible : " + error.message); return; } setMsg("Questions des étudiants nettoyees."); loadStuQs(); };
   const stuToActivity = async (q) => {
     if (!q?.body?.trim()) return;
     const { data: act, error } = await supabase
@@ -107,7 +107,7 @@ function HostInner({ code }) {
         presentation_id: presId,
         kind: "cloud",
         question: q.body.trim(),
-        category: "Question d eleve",
+        category: "Question des étudiants",
         position: acts.length,
         status: "closed",
       })
@@ -117,7 +117,7 @@ function HostInner({ code }) {
     await supabase.from("questions").update({ answered: true }).eq("id", q.id);
     await loadSession();
     loadStuQs();
-    setMsg("Question d eleve transformee en nuee de mots, ajoutee en fin de seance.");
+    setMsg("Question des étudiants transformee en nuee de mots, ajoutee en fin de seance.");
   };
   const joinUrl = baseUrl() + "#/j/" + code;
 
@@ -1906,7 +1906,7 @@ const [music, setMusic] = useState(false);
           <div className="grp grp-b">
             <span className="grp-t">Bilan</span>
             <button className="btn bilan" onClick={showBoard}>Classement</button>
-            <button className="btn bilan" onClick={showStats}>Stats eleves</button>
+            <button className="btn bilan" onClick={showStats}>Stats étudiants</button>
             <button className="btn bilan" onClick={demoRecap}>Demo</button>
             <button className="btn bilan" onClick={toggleLiveTeams}>{liveTeams === null ? "Concours equipes" : "Masquer concours"}</button>
             <button className="btn bilan" onClick={exportCSV}>Export CSV</button>
@@ -1934,7 +1934,7 @@ const [music, setMusic] = useState(false);
       {fsQ && (
         <div className="fsq" onClick={() => setFsQ(null)}>
           <button className="btn slim" onClick={() => setFsQ(null)}>Fermer</button>
-          <p className="fsq-title">Question des eleves</p>
+          <p className="fsq-title">Question des étudiants</p>
           <p className="fsq-body">{fsQ.body}</p>
           <p className="fsq-meta">{(fsQ.votes ?? 0) > 0 ? fsQ.votes + " vote" + (fsQ.votes > 1 ? "s" : "") : null}{fsQ.nickname ? " - " + fsQ.nickname : ""}</p>
         </div>
@@ -1957,7 +1957,7 @@ const [music, setMusic] = useState(false);
 
       {stats && (
         <div className="card">
-          <h3>Stats eleves</h3>
+          <h3>Stats étudiants</h3>
           {stats.length === 0 ? (
             <p className="muted">Aucune reponse pour l instant.</p>
           ) : (
@@ -1972,7 +1972,7 @@ const [music, setMusic] = useState(false);
       )}
 
       <div className="card">
-        <h3>Questions des eleves ({stuQs.filter((q) => !q.answered).length})</h3>
+        <h3>Questions des étudiants ({stuQs.filter((q) => !q.answered).length})</h3>
         {stuQs.length > 0 && <button className="btn slim" onClick={clearQs}>Tout nettoyer</button>}
         <button className={"btn slim" + (allowQ ? " good" : "")} onClick={async () => { const v = !allowQ; const { error } = await supabase.from("presentations").update({ allow_questions: v }).eq("id", presId); if (error) { setMsg("Erreur interrupteur : " + error.message); return; } setAllowQ(v); }}>{allowQ ? "Autorisees" : "Bloquees"}</button>
         {stuQs.length === 0 && <p className="muted">Aucune question pour le moment.</p>}

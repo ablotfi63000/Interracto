@@ -1,7 +1,7 @@
-// patch-eleve.cjs - Rustine 111 : remplacer "eleve" par "etudiant" partout
+// patch-etudiant.cjs - Rustine 111 : remplacer "etudiant" par "etudiant" partout
 // A executer dans le conteneur interacto-builder avec /app monte sur le dossier du site.
 // Idempotent : relance = 0 remplacement. Affiche chaque ligne modifiee pour verification.
-// Les categories "Question d'eleve" (code ET base) deviennent "Question des etudiants".
+// Les categories "Question des étudiants" (code ET base) deviennent "Question des etudiants".
 
 const fs = require("fs");
 const path = require("path");
@@ -13,26 +13,26 @@ const NEW_LABEL = "Question des étudiants";
 const B = "(?<![A-Za-zÀ-ÖØ-öø-ÿ])";
 const A = "(?![A-Za-zÀ-ÖØ-öø-ÿ])";
 
-// 1) Cas particulier : la fonctionnalite "Question d'élève" -> "Question des étudiants"
+// 1) Cas particulier : la fonctionnalite "Question des étudiants" -> "Question des étudiants"
 //    (apostrophe droite ou typographique, espace, avec ou sans accents, pluriel compris)
 const SPECIAL = [
   new RegExp(B + "question d['’`´ ]?é?lèves?" + A, "gi"),
   new RegExp(B + "question d['’`´ ]?e?lèves?" + A, "gi"),
   new RegExp(B + "question d['’`´ ]?é?lè?e?ve" + A, "gi"),
-  new RegExp(B + "question d['’`´ ]?eleve" + A, "gi"),
+  new RegExp(B + "question d['’`´ ]?etudiant" + A, "gi"),
 ];
 // 2) Remplacement generique (pluriels AVANT singuliers)
 const GENERIC = [
-  [new RegExp(B + "Élèves" + A, "g"), "Étudiants"],
-  [new RegExp(B + "élèves" + A, "g"), "étudiants"],
-  [new RegExp(B + "Eleves" + A, "g"), "Etudiants"],
-  [new RegExp(B + "eleves" + A, "g"), "etudiants"],
-  [new RegExp(B + "Élève" + A, "g"), "Étudiant"],
-  [new RegExp(B + "élève" + A, "g"), "étudiant"],
-  [new RegExp(B + "Eleve" + A, "g"), "Etudiant"],
-  [new RegExp(B + "eleve" + A, "g"), "etudiant"],
+  [new RegExp(B + "Étudiants" + A, "g"), "Étudiants"],
+  [new RegExp(B + "étudiants" + A, "g"), "étudiants"],
+  [new RegExp(B + "Etudiants" + A, "g"), "Etudiants"],
+  [new RegExp(B + "etudiants" + A, "g"), "etudiants"],
+  [new RegExp(B + "Étudiant" + A, "g"), "Étudiant"],
+  [new RegExp(B + "étudiant" + A, "g"), "étudiant"],
+  [new RegExp(B + "Etudiant" + A, "g"), "Etudiant"],
+  [new RegExp(B + "etudiant" + A, "g"), "etudiant"],
 ];
-const RESTE = new RegExp(B + "[eéè]l[eéè]?ve s?|eleve" + A, "gi");
+const RESTE = new RegExp(B + "[eéè]l[eéè]?ve s?|etudiant" + A, "gi");
 
 function walk(dir, acc) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
