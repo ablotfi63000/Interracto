@@ -225,7 +225,7 @@ export default function Participant({ code }) {
   }, [activity?.id]);
 
   useEffect(() => {
-    if (activity?.kind === "rank" && options.length && !shuffled.length) {
+    if ((activity?.kind === "rank" || activity?.kind === "quiz" || activity?.kind === "poll") && options.length && !shuffled.length) {
       setShuffled([...options].sort(() => Math.random() - 0.5));
     }
   }, [activity?.kind, options, shuffled.length]);
@@ -440,7 +440,7 @@ export default function Participant({ code }) {
                 </>
               ) : activity.multi ? (
                 <>
-                  {options.map((o, i) => (
+                  {/* SHUF119 */}{(shuffled.length ? shuffled : options).map((o, i) => (
                     <button
                       key={o.id}
                       className={"option" + (picked.includes(o.id) ? " picked" : "")}
@@ -459,7 +459,7 @@ export default function Participant({ code }) {
                   </button>
                 </>
               ) : (
-                options.map((o, i) => (
+                (shuffled.length ? shuffled : options).map((o, i) => (
                   <button
                     key={o.id}
                     className="option"
