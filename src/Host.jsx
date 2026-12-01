@@ -1643,7 +1643,17 @@ const [music, setMusic] = useState(false);
                 </div>
               )
             ) : (
-              <p className="muted big">Résultats masqués</p>
+              current.kind === "cloud" ? (
+                <div className="cloud">
+                  {/* LIVECLOUD135 */}
+                  {Object.entries(counts).map(([w, n2]) => (
+                    <span key={w} className="cloudword" style={{ fontSize: (0.9 + n2 * 0.35) + "rem", color: WCOL[w.split("").reduce((s2, ch) => s2 + ch.charCodeAt(0), 0) % WCOL.length] }}>{forms[w] || w} </span>
+                  ))}
+                  {totalVotes === 0 && <p className="muted">En attente des réponses...</p>}
+                </div>
+              ) : (
+                <p className="muted big">Résultats masqués</p>
+              )
             )}
           </>
         ) : (
