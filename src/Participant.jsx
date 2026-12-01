@@ -197,8 +197,8 @@ export default function Participant({ code }) {
     };
   }, [joined, code, participantKey]);
     const remaining =
-    activity?.kind === "quiz" && activity.opened_at && activity.status === "open"
-      ? Math.max(0, Math.round((new Date(activity.opened_at).getTime() + activity.duration_sec * 1000 - now) / 1000))
+    activity && activity.opened_at && activity.status === "open"
+      ? Math.max(0, Math.round((new Date(activity.opened_at).getTime() + (activity.duration_sec || 30) * 1000 - now) / 1000))
       : null;
   const locked = !activity || activity.status === "closed" || remaining === 0;
 
@@ -349,6 +349,10 @@ export default function Participant({ code }) {
           )}
           <h2>{activity.question}{activity.multi ? " (plusieurs réponses)" : ""}</h2>
           {activity.image_url && <img src={activity.image_url} className="qimg" alt="" />}
+          {/* TIMER118 */}
+          {remaining !== null && (
+            <p className={"timer" + (remaining <= 5 ? " hot" : "")}>{remaining}s</p>
+          )}
           {activity.explanation && (answered || (activity.status === "closed" && activity.revealed)) && (
             <p className="expl">{activity.explanation}</p>
           )}
@@ -412,9 +416,6 @@ export default function Participant({ code }) {
             )
           ) : (
             <>
-              {remaining !== null && (
-                <p className={"timer" + (remaining <= 5 ? " hot" : "")}>{remaining}s</p>
-              )}
               {answered ? (
                 <div><p className="ok-msg">Réponse envoyée !</p>{activity.kind === "rank" && corrOn && <p className="muted">Ordre correct : {[...options].sort((a, b) => a.position - b.position).map((o, i) => (i + 1) + ". " + o.label).join(" | ")}</p>}</div>
               ) : activity.kind === "rank" ? (
