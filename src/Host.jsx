@@ -439,6 +439,38 @@ function HostInner({ code }) {
     await showActivity(a.id);
   }
 
+  async function reposer(a) {
+    const { data: opts } = await supabase.from("options").select("*").eq("activity_id", a.id).order("position");
+    const os = opts ?? [];
+    const { data: act, error: errR } = await supabase.from("activities").insert({
+      presentation_id: presId,
+      kind: a.kind,
+      question: a.question,
+      category: a.category ?? null,
+      multi: a.multi ?? false,
+      duration_sec: a.duration_sec ?? null,
+      position: (a.position ?? 0) + 0.5,
+      status: "open",
+      opened_at: new Date().toISOString(),
+      image_url: a.image_url ?? null,
+      explanation: a.explanation ?? null,
+      keywords: a.keywords ?? null,
+    }).select().single();
+    if (!act || errR) { setMsg("Reposer : " + (errR ? errR.message : "insertion echouee")); return; }
+    if (os.length) {
+      const { data: nos } = await supabase.from("options").insert(
+        os.map((o, i) => ({ activity_id: act.id, label: o.label, position: i, is_correct: o.is_correct }))
+      ).select();
+      if (a.kind === "quiz" && !a.multi && a.correct_id) {
+        const src = os.find((x) => x.id === a.correct_id);
+        const good = src ? nos.find((x) => x.label === src.label) : null;
+        if (good) await supabase.from("activities").update({ correct_id: good.id }).eq("id", act.id);
+      }
+    }
+    await supabase.from("presentations").update({ current_activity_id: act.id }).eq("id", presId);
+    await loadSession();
+    setMsg("Question reposee : les eleves peuvent re-repondre.");
+  }
   async function reuse(a) {
     const { data: opts } = await supabase.from("options").select("*").eq("activity_id", a.id).order("position");
     const os = opts ?? [];
@@ -1923,6 +1955,7 @@ const [music, setMusic] = useState(false);
             <button className="btn warm" onClick={() => toggleOpen(current)}>
               {current.status === "open" ? "Verrouiller" : "Ouvrir"}
             </button>
+            <button className="btn slim" onClick={() => reposer(current)}>Reposer</button>
             {(current.kind === "quiz" || current.kind === "rating") && current.status === "open" && (
               <>
                 <button className="btn slim" onClick={() => addTime(15)}>+15s</button>
