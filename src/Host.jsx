@@ -449,7 +449,7 @@ function HostInner({ code }) {
       category: a.category ?? null,
       multi: a.multi ?? false,
       duration_sec: a.duration_sec ?? null,
-      position: (a.position ?? 0) + 0.5,
+      position: acts.reduce((m, x) => Math.max(m, x.position ?? 0), 0) + 1,
       status: "open",
       opened_at: new Date().toISOString(),
       image_url: a.image_url ?? null,
