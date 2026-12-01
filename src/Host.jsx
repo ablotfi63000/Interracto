@@ -855,6 +855,45 @@ function HostInner({ code }) {
 
   async function exportPDF() {
     const esc = (x) => (x ?? "").toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    if (recapData) {
+      const kindLabel2 = (k) => k === "poll" ? "Sondage" : k === "quiz" ? "Quiz" : k === "cloud" ? "Nuee de mots" : k === "rank" ? "Classement" : k === "open" ? "Texte libre" : k === "rating" ? "Jauge 1-5" : k;
+      const rowBar2 = (label, n, tot, good) => {
+        const pct = tot ? Math.round((n / tot) * 100) : 0;
+        return "<div class='rrow'><span class='rlab'>" + (good ? "&#10004; " : "") + label + "</span><span class='rtrack'><span class='rfill" + (good ? " good" : "") + "' style='width:" + pct + "%'></span></span><span class='rnum'>" + n + " (" + pct + "%)</span></div>";
+      };
+      /* RECAPPDF116 */ const K = ["quiz", "poll", "rank", "cloud", "open", "rating"];
+      const items = [];
+      K.forEach((k) => (recapData[k] ?? []).forEach((q) => items.push([k, q])));
+      if (!items.length) return setMsg("Aucune activite a exporter.");
+      const d0 = new Date();
+      const qzs = items.filter(([k]) => k === "quiz");
+      const head2 = qzs.length ? " - reussite quiz : " + Math.round(qzs.reduce((s2, [, q]) => s2 + (q.pct ?? 0), 0) / qzs.length) + "%" : "";
+      const pr = [];
+      pr.push("<h1>Rapport de session " + esc(code.slice(0, 3)) + " " + esc(code.slice(3)) + "</h1>");
+      pr.push("<p class='meta'>Genere le " + d0.toLocaleDateString("fr-FR") + " a " + d0.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) + " - " + items.length + " question(s)" + head2 + "</p>");
+      items.forEach(([k, q], i) => {
+        let body = "";
+        if (k === "cloud" || k === "open") {
+          body = q.words?.length ? "<p class='words'>" + q.words.map(([w, n]) => esc(String(w)) + " <b>(" + n + ")</b>").join(" &middot; ") + "</p>" : "<p class='none'>Aucune reponse.</p>";
+        } else if (k === "rating") {
+          const tot2 = (q.hist ?? []).reduce((s2, x) => s2 + x, 0);
+          body = "<p>Moyenne : <b>" + (q.avg != null ? Number(q.avg).toFixed(1) : "-") + "/5</b> (" + tot2 + " vote(s))</p>" + [1, 2, 3, 4, 5].map((v) => rowBar2(String(v) + " etoile" + (v > 1 ? "s" : ""), q.hist?.[v - 1] ?? 0, tot2)).join("");
+        } else if (k === "rank") {
+          body = (q.items ?? []).map((it) => "<div class='rrow'><span class='rlab'>" + esc(it.label) + "</span><span class='rnum'>rang moyen " + (it.avg != null ? Number(it.avg).toFixed(2) : "-") + "</span></div>").join("");
+        } else {
+          const tot2 = (q.options ?? []).reduce((s2, o) => s2 + (o.n ?? 0), 0);
+          body = (q.options ?? []).map((o) => rowBar2(esc(o.label), o.n ?? 0, tot2, k === "quiz" && o.correct)).join("") || "<p class='none'>Aucune option.</p>";
+        }
+        pr.push("<div class='q'><h2>" + (i + 1) + ". [" + kindLabel2(k) + "] " + esc(q.question) + "</h2>" + body + "</div>");
+      });
+      const css2 = "body{font-family:-apple-system,Arial,sans-serif;max-width:760px;margin:24px auto;padding:0 18px;color:#0f172a;background:#ffffff}h1{font-size:22px;margin-bottom:2px}.meta{color:#64748b;font-size:12px;margin:2px 0 14px}.q{page-break-inside:avoid;border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;margin-bottom:14px}h2{font-size:16px;margin:0 0 6px}.rrow{display:flex;align-items:center;gap:8px;margin:4px 0}.rlab{flex:0 0 38%;text-align:right;font-size:13px}.rtrack{flex:1;height:14px;background:#eef2f7;border-radius:7px;overflow:hidden}.rfill{display:block;height:100%;background:#818cf8;border-radius:7px}.rfill.good{background:#16a34a}.rnum{flex:0 0 84px;font-size:12px;font-weight:600}.words{line-height:1.7}.none{color:#94a3b8;font-style:italic}@media print{body{margin:0;max-width:none}}";
+      const html2 = "<html><head><title>Rapport Interacto " + esc(code) + "</title><style>" + css2 + "</style></head><body>" + pr.join("") + "<p class='meta'>Concu par Dr A. BELHAKEM - Interacto</p></body></html>";
+      const blob2 = new Blob([html2], { type: "text/html" });
+      const url2 = URL.createObjectURL(blob2);
+      const w2 = window.open(url2, "_blank");
+      if (!w2) { setMsg("Autorisez les fenetres surgissantes pour l export PDF."); return; }
+      return;
+    }
     const ids = acts.map((a) => a.id);
     if (!ids.length) return setMsg("Aucune activite a exporter.");
     const { data: allOpts } = await supabase.from("options").select("*").in("activity_id", ids);
