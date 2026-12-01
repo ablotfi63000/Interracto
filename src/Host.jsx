@@ -1676,7 +1676,7 @@ const [music, setMusic] = useState(false);
                     const qs = recapData?.[k] ?? [];
                     if (!qs.length) return null;
                     const cols = { quiz: "#f59e0b", poll: "#22c55e", rank: "#a855f7", cloud: "#0ea5e9", rating: "#ef4444", open: "#6366f1" };
-                    const labs = { quiz: "Quiz", poll: "Sondages", rank: "Classements", cloud: "Nuees de mots", rating: "Jauges 1-5", open: "Textes libres" };
+                    const labs = { quiz: "Quiz", poll: "Sondages", rank: "Classements", cloud: "Nuages de mots", rating: "Jauges 1-5", open: "Textes libres" };
                     let stat = qs.length + " question" + (qs.length > 1 ? "s" : "");
                     if (k === "quiz") {
                       const wa = qs.filter((q) => q.pct != null);
@@ -1836,7 +1836,7 @@ const [music, setMusic] = useState(false);
                     {recapView === "open" && (
                       <div className="row gap" style={{ flexWrap: "wrap", alignItems: "center" }}>
                         {(q.words ?? []).map(([w, n], wi) => (
-                          <span key={wi} className="grp grp-a" style={{ fontSize: (0.9 + n * 0.12) + "rem", color: ["#6366f1", "#f59e0b", "#22c55e", "#ef4444", "#a855f7", "#0ea5e9"][wi % 6] }}>{w} <b>{n}</b></span>
+                          <span key={wit className="grp grp-a" style={{ fontSize: (0.9 + n * 0.12) + "rem", color: ["#6366f1", "#f59e0b", "#22c55e", "#ef4444", "#a855f7", "#0ea5e9"][wi % 6], background: ["rgba(99,102,241,0.15)", "rgba(245,158,11,0.15)", "rgba(34,197,94,0.15)", "rgba(239,68,68,0.15)", "rgba(168,85,247,0.15)", "rgba(14,165,233,0.15)"][wi % 6], border: "1px solid " + ["rgba(99,102,241,0.5)", "rgba(245,158,11,0.5)", "rgba(34,197,94,0.5)", "rgba(239,68,68,0.5)", "rgba(168,85,247,0.5)", "rgba(14,165,233,0.5)"][wi % 6] }}>{w} <b>{n}</b></span>
                         ))}
                       </div>
                     )}
@@ -1846,7 +1846,7 @@ const [music, setMusic] = useState(false);
                         <div className="row gap" style={{ alignItems: "flex-end", gap: "10px" }}>
                           {(q.hist ?? []).map((n, i) => (
                             <div key={i} style={{ textAlign: "center" }}>
-                              <div style={{ width: "34px", background: ["#ef4444", "#f97316", "#fbbf24", "#84cc16", "#22c55e"][i % 5], height: Math.max(2, (n / Math.max(1, ...((q.hist ?> [1])))) * 70) + "px", borderRadius: "6px" }}></div>
+                              <div style={{ width: "34px", background: ["#ef4444", "#f97316", "#fbbf24", "#84cc16", "#22c55e"][i % 5], height: Math.max(2, (n / Math.max(1, ...((q.hist ?? [1])))) * 70) + "px", borderRadius: "6px" }}></div>
                               <b className="small">{i + 1}</b>
                               <span className="muted small" style={{ display: "block" }}>{n}</span>
                             </div>
