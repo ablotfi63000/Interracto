@@ -4,7 +4,7 @@ import { supabase, baseUrl } from "./lib/supabase.js";
 import Login from "./Login.jsx";
 
 const norm = (w) =>
-  (w ?? "").toString().trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+  (w ?? "").toString().trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[.,;:!?'"«»()]/g, "");
 
 export default function Host(props) {
   const [me, setMe] = useState(undefined);
@@ -20,6 +20,7 @@ export default function Host(props) {
 
 function HostInner({ code }) {
   const [presId, setPresId] = useState(null);
+  const [presTitle, setPresTitle] = useState("");
   const [acts, setActs] = useState([]);
   const [current, setCurrent] = useState(null);
   const [counts, setCounts] = useState({});
@@ -33,6 +34,11 @@ function HostInner({ code }) {
   const [playing, setPlaying] = useState(false);
   const playTimer = useRef(null);
   const playGap = useRef(null);
+  useEffect(() => {
+    if (playing) return;
+    if (playTimer.current) { clearTimeout(playTimer.current); playTimer.current = null; }
+    if (playGap.current) { clearTimeout(playGap.current); playGap.current = null; }
+  }, [playing]);
   const [now, setNow] = useState(Date.now());
   const [online, setOnline] = useState(0);
   const [msg, setMsg] = useState("");
@@ -44,6 +50,7 @@ function HostInner({ code }) {
   const [recapView, setRecapView] = useState("general");
   const [recapData, setRecapData] = useState(null);
   const [recapFocus, setRecapFocus] = useState(null);
+  const [liveTeams, setLiveTeams] = useState(null);
   const [paused, setPaused] = useState(false);
   const advFn = useRef(null);
   const advBusy = useRef(false);
@@ -60,10 +67,23 @@ function HostInner({ code }) {
   });
 
   const [importTxt, setImportTxt] = useState("");
+  const [editId, setEditId] = useState(null);
   const [stuQs, setStuQs] = useState([]);
   const [fsQ, setFsQ] = useState(null);
   const [allowQ, setAllowQ] = useState(true);
   const [teleCmd, setTeleCmd] = useState(true);
+  const [biblio, setBiblio] = useState(null);
+  const [biblioSearch, setBiblioSearch] = useState("");
+  const [biblioSel, setBiblioSel] = useState(new Set());
+  const [biblioScope, setBiblioScope] = useState("all");
+  const [meEmail, setMeEmail] = useState(null);
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => { setMeEmail(data.session?.user?.email ?? null); });
+  }, []);
+  const [light, setLight] = useState(localStorage.getItem("interacto_theme") === "light");
+  const [screenLight, setScreenLight] = useState(localStorage.getItem("interacto_screenlight") === "light");
+  const [fsOn, setFsOn] = useState(false);
+  useEffect(() => { document.body.classList.toggle("light", light); }, [light]);
 
   const loadStuQs = useCallback(async () => {
     if (!presId) return;
@@ -79,7 +99,72 @@ function HostInner({ code }) {
   const answerQ = async (q) => { await supabase.from("questions").update({ answered: !q.answered }).eq("id", q.id); loadStuQs(); };
   const delQ = async (q) => { await supabase.from("questions").delete().eq("id", q.id); loadStuQs(); };
   const clearQs = async () => { if (!window.confirm("Effacer toutes les questions des eleves de la seance ?")) return; const { error } = await supabase.from("questions").delete().eq("presentation_id", presId); if (error) { setMsg("Nettoyage impossible : " + error.message); return; } setMsg("Questions des eleves nettoyees."); loadStuQs(); };
+  const stuToActivity = async (q) => {
+    if (!q?.body?.trim()) return;
+    const { data: act, error } = await supabase
+      .from("activities")
+      .insert({
+        presentation_id: presId,
+        kind: "cloud",
+        question: q.body.trim(),
+        category: "Question d eleve",
+        position: acts.length,
+        status: "closed",
+      })
+      .select()
+      .single();
+    if (error || !act) { setMsg("Conversion impossible : " + (error ? error.message : "inconnue")); return; }
+    await supabase.from("questions").update({ answered: true }).eq("id", q.id);
+    await loadSession();
+    loadStuQs();
+    setMsg("Question d eleve transformee en nuee de mots, ajoutee en fin de seance.");
+  };
   const joinUrl = baseUrl() + "#/j/" + code;
+
+  const computeLiveTeams = useCallback(async () => {
+    const quizzes = acts.filter((a) => a.kind === "quiz" && a.status === "closed");
+    if (!quizzes.length) { setLiveTeams((lt) => (lt === null ? null : [])); return; }
+    const ids = quizzes.map((a) => a.id);
+    const { data: allOpts } = await supabase.from("options").select("*").in("activity_id", ids);
+    const { data: resps } = await supabase.from("responses").select("*").in("activity_id", ids);
+    const actById = new Map(quizzes.map((a) => [a.id, a]));
+    const seen = new Set();
+    const tm = new Map();
+    (resps ?? []).forEach((r) => {
+      const a = actById.get(r.activity_id);
+      if (!a) return;
+      const key = mergeKey(r) + "|" + r.activity_id;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const tk = String(r.team || 0);
+      if (tk === "0") return;
+      const p = tm.get(tk) || { correct: 0, nb: 0 };
+      let ok = false;
+      if (a.multi) {
+        const cs = new Set((allOpts ?? []).filter((o) => o.activity_id === a.id && o.is_correct).map((o) => o.id));
+        ok = r.option_ids?.length === cs.size && r.option_ids.every((x) => cs.has(x));
+      } else {
+        ok = r.option_id === a.correct_id;
+      }
+      if (ok) p.correct++;
+      p.nb++;
+      tm.set(tk, p);
+    });
+    setLiveTeams(
+      [...tm.entries()]
+        .map(([k, p]) => ({ team: parseInt(k, 10), correct: p.correct, nb: p.nb, pct: p.nb ? Math.round((100 * p.correct) / p.nb) : 0 }))
+        .sort((x, y) => y.correct - x.correct)
+    );
+  }, [acts]);
+
+  useEffect(() => {
+    if (liveTeams === null) return;
+    computeLiveTeams();
+    const t = setInterval(computeLiveTeams, 5000);
+    return () => clearInterval(t);
+  }, [liveTeams === null, computeLiveTeams]);
+
+  const toggleLiveTeams = () => setLiveTeams((lt) => (lt === null ? [] : null));
 
   async function showActivity(activityId) {
     if (!activityId) {
@@ -127,7 +212,7 @@ function HostInner({ code }) {
   const loadSession = useCallback(async () => {
     const { data: pres } = await supabase
       .from("presentations")
-      .select("id, current_activity_id, allow_questions")
+      .select("id, current_activity_id, allow_questions, title")
       .eq("code", code)
       .single();
     if (!pres) {
@@ -135,6 +220,7 @@ function HostInner({ code }) {
       return;
     }
     setPresId(pres.id);
+    setPresTitle(pres.title ?? "");
     setAllowQ(pres.allow_questions !== false);
     const { data } = await supabase
       .from("activities")
@@ -188,7 +274,7 @@ function HostInner({ code }) {
       config: { presence: { key: "host" } },
     });
     ch.on("presence", { event: "sync" }, () => {
-      setOnline(Object.keys(ch.presenceState()).filter((k) => k !== "host").length);
+      setOnline(Object.keys(ch.presenceState()).filter((k) => k !== "host" && k !== "tele").length);
     });
     ch.subscribe((status) => {
       if (status === "SUBSCRIBED") ch.track({ role: "host" });
@@ -242,8 +328,25 @@ function HostInner({ code }) {
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "presentations" },
         (p) => {
-          if (p.new.id === presId && p.new.current_activity_id !== (current?.id ?? null)) {
+          if (p.new.id !== presId) return;
+          if (p.new.title !== undefined) setPresTitle(p.new.title ?? "");
+          if (p.new.current_activity_id !== (current?.id ?? null)) {
             showActivity(p.new.current_activity_id);
+          }
+          if (p.new.paused !== undefined) setPaused(!!p.new.paused);
+          if (p.new.defile && !playing) {
+            setPlaying(true);
+            playStart.current = Date.now();
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "activities" },
+        (p) => {
+          if (presId && p.new.presentation_id === presId && current && p.new.id === current.id) {
+            setCurrent((c) => (c ? { ...c, status: p.new.status, revealed: p.new.revealed, duration_sec: p.new.duration_sec, opened_at: p.new.opened_at } : c));
+            setRevealed(!!p.new.revealed);
           }
         }
       )
@@ -253,11 +356,17 @@ function HostInner({ code }) {
     };
   }, [presId, code, current?.id]);
 
-  function stopRun() {
+  async function stopRun() {
     setPlaying(false);
     if (playTimer.current) { clearTimeout(playTimer.current); playTimer.current = null; }
     if (playGap.current) { clearTimeout(playGap.current); playGap.current = null; }
-    if (presId) supabase.from("presentations").update({ defile: false, paused: false }).eq("id", presId);
+    if (presId) {
+      const { error } = await supabase.from("presentations").update({ defile: false, paused: false }).eq("id", presId);
+      if (error) setMsg("Arret impossible : " + error.message);
+      if (current && current.status === "open") {
+        await supabase.from("activities").update({ status: "closed", revealed: true }).eq("id", current.id);
+      }
+    }
   }
 
   async function togglePause() {
@@ -283,6 +392,16 @@ function HostInner({ code }) {
     await supabase.from("activities").update({ status: "open", opened_at: new Date().toISOString() }).eq("id", tgt.id);
     await supabase.from("presentations").update({ current_activity_id: tgt.id }).eq("id", presId);
     setMsg("Question " + (idx + dir + 1) + " / " + acts.length);
+  }
+
+  async function addTime(sec) {
+    if (!current) return;
+    if (current.status !== "open") { setMsg("Ouvrez d abord la question pour ajuster le chrono."); return; }
+    const dur = Math.min(900, Math.max(5, (current.duration_sec || 30) + sec));
+    const { error } = await supabase.from("activities").update({ duration_sec: dur }).eq("id", current.id);
+    if (error) { setMsg("Erreur chrono : " + error.message); return; }
+    setCurrent((c) => (c ? { ...c, duration_sec: dur } : c));
+    setMsg("Chrono " + (sec > 0 ? "+" : "") + sec + "s (total " + dur + "s).");
   }
 
   async function setDur(s) {
@@ -436,6 +555,26 @@ function HostInner({ code }) {
     setMsg(ok + " question(s) importee(s)" + (ko ? ", " + ko + " ignoree(s) (format)." : "."));
   }
 
+  async function editActivity(a) {
+    const { data: opts } = await supabase.from("options").select("*").eq("activity_id", a.id).order("position");
+    const os = opts ?? [];
+    setForm({
+      kind: a.kind,
+      question: a.question ?? "",
+      category: a.category ?? "",
+      image_url: a.image_url ?? null,
+      explanation: a.explanation ?? "",
+      keywords: a.keywords ?? "",
+      multi: !!a.multi,
+      correct: Math.max(0, os.findIndex((o) => o.id === a.correct_id)),
+      corrects: os.map((o, i) => (o.is_correct ? i : -1)).filter((i) => i >= 0),
+      options: ["cloud", "open", "rating"].includes(a.kind) ? ["", ""] : (os.length ? os.map((o) => o.label) : ["", ""]),
+      duration: a.duration_sec ?? (Number(localStorage.getItem("interacto_durn")) || 30),
+    });
+    setEditId(a.id);
+    setMsg("Modification de la question : corrigez puis cliquez Enregistrer les modifications.");
+  }
+
   async function createActivity(project) {
     const labels = form.options.map((o) => o.trim()).filter(Boolean);
     if (!form.question.trim()) return setMsg("Question vide.");
@@ -445,6 +584,43 @@ function HostInner({ code }) {
     }
     setMsg("");
     const isMulti = form.kind === "quiz" && form.multi;
+    if (editId) {
+      const { error: errU } = await supabase
+        .from("activities")
+        .update({
+          kind: form.kind,
+          question: form.question.trim(),
+          category: form.category?.trim() || null,
+          image_url: form.image_url || null,
+          explanation: form.explanation?.trim() || null,
+          keywords: form.kind === "open" ? (form.keywords ?? "") : null,
+          multi: isMulti,
+          duration_sec: form.kind === "quiz" || form.kind === "rating" ? Number(form.duration) : null,
+        })
+        .eq("id", editId);
+      if (errU) { setMsg("Erreur mise a jour : " + errU.message); return; }
+      if (!["cloud", "open", "rating"].includes(form.kind)) {
+        const { data: opts } = await supabase.from("options").select("*").eq("activity_id", editId).order("position");
+        const os = opts ?? [];
+        for (let i = 0; i < labels.length; i++) {
+          if (os[i]) {
+            await supabase.from("options").update({ label: labels[i], position: i, is_correct: isMulti && form.corrects.includes(i) }).eq("id", os[i].id);
+          } else {
+            await supabase.from("options").insert({ activity_id: editId, label: labels[i], position: i, is_correct: isMulti && form.corrects.includes(i) });
+          }
+        }
+        if (form.kind === "quiz" && !isMulti && os[form.correct]) {
+          await supabase.from("activities").update({ correct_id: os[form.correct].id }).eq("id", editId);
+        }
+      } else {
+        await supabase.from("options").delete().eq("activity_id", editId);
+      }
+      setEditId(null);
+      setForm({ ...form, question: "", options: ["", ""], corrects: [], vf: false, image_url: null, explanation: "", keywords: "" });
+      await loadSession();
+      setMsg("Question mise a jour.");
+      return;
+    }
     const { data: act } = await supabase
       .from("activities")
       .insert({
@@ -488,6 +664,157 @@ function HostInner({ code }) {
     }
   }
 
+  async function loadBiblio() {
+    const { data, error } = await supabase.from("biblio").select("*").order("created_at", { ascending: false });
+    if (error) { setMsg("Bibliotheque : " + error.message + " (table creee ? SQL applique ?)"); return; }
+    setBiblio(data ?? []);
+  }
+
+  async function saveBiblio() {
+    if (!form.question.trim()) return setMsg("Question vide.");
+    const labels = form.options.map((o) => o.trim()).filter(Boolean);
+    if (!["cloud", "open", "rating"].includes(form.kind) && labels.length < 2) return setMsg("Au moins 2 options.");
+    if (form.kind === "quiz" && form.multi && !form.corrects.length) return setMsg("Cochez au moins une bonne reponse (OK).");
+    const { error } = await supabase.from("biblio").insert({
+      kind: form.kind,
+      question: form.question.trim(),
+      category: form.category?.trim() || null,
+      image_url: form.image_url || null,
+      explanation: form.explanation?.trim() || null,
+      keywords: form.kind === "open" ? (form.keywords ?? "") : null,
+      multi: form.kind === "quiz" && form.multi,
+      duration_sec: form.kind === "quiz" || form.kind === "rating" ? Number(form.duration) : null,
+      options: ["cloud", "open", "rating"].includes(form.kind) ? [] : labels.map((label, i) => ({ label, correct: form.kind === "quiz" && (form.multi ? form.corrects.includes(i) : form.correct === i) })),
+      owner_email: meEmail
+    });
+    if (error) { setMsg("Bibliotheque : " + error.message); return; }
+    setMsg("Question enregistree dans la bibliotheque.");
+    if (biblio !== null) await loadBiblio();
+  }
+
+  function loadBiblioInto(f) {
+    setForm({
+      vf: false,
+      kind: f.kind,
+      question: f.question,
+      image_url: f.image_url ?? null,
+      explanation: f.explanation ?? "",
+      category: f.category ?? "",
+      keywords: f.keywords ?? "",
+      multi: f.multi ?? false,
+      duration: f.duration_sec ?? 30,
+      options: ["cloud", "open", "rating"].includes(f.kind) ? ["", ""] : (f.options?.length ? f.options.map((o) => o.label) : ["", ""]),
+      correct: Math.max(0, (f.options ?? []).findIndex((o) => o.correct)),
+      corrects: (f.options ?? []).map((o, i) => (o.correct ? i : -1)).filter((i) => i >= 0),
+    });
+    setMsg("Question chargee depuis la bibliotheque : ajustez puis validez.");
+  }
+
+  async function insertBiblio(f) {
+    const { data: act } = await supabase
+      .from("activities")
+      .insert({
+        presentation_id: presId,
+        kind: f.kind,
+        question: f.question,
+        category: f.category ?? null,
+        image_url: f.image_url ?? null,
+        explanation: f.explanation ?? null,
+        keywords: f.keywords ?? null,
+        multi: f.multi ?? false,
+        duration_sec: f.duration_sec,
+        position: acts.length,
+        status: "closed",
+      })
+      .select()
+      .single();
+    if (!act) { setMsg("Erreur insertion bibliotheque."); return; }
+    if (f.options?.length) {
+      const { data: opts } = await supabase
+        .from("options")
+        .insert(f.options.map((o, i) => ({ activity_id: act.id, label: o.label, position: i, is_correct: !!o.correct })))
+        .select();
+      if (f.kind === "quiz" && !f.multi && opts) {
+        const ci = f.options.findIndex((o) => o.correct);
+        if (ci >= 0 && opts[ci]) await supabase.from("activities").update({ correct_id: opts[ci].id }).eq("id", act.id);
+      }
+    }
+    await loadSession();
+    setMsg("Question inseree dans la seance depuis la bibliotheque.");
+  }
+
+  async function delBiblio(f) {
+    if (!window.confirm("Retirer cette question de la bibliotheque ?")) return;
+    await supabase.from("biblio").delete().eq("id", f.id);
+    setBiblioSel(new Set([...biblioSel].filter((x) => x !== f.id)));
+    loadBiblio();
+  }
+
+  async function delBiblioSel() {
+    const ids = [...biblioSel];
+    if (!ids.length) return;
+    if (!window.confirm("Retirer " + ids.length + " question(s) de la bibliotheque ?")) return;
+    const { error } = await supabase.from("biblio").delete().in("id", ids);
+    if (error) { setMsg("Suppression impossible : " + error.message); return; }
+    setBiblioSel(new Set());
+    setMsg(ids.length + " question(s) retiree(s) de la bibliotheque.");
+    await loadBiblio();
+  }
+
+  async function exportBiblio() {
+    const { data, error } = await supabase.from("biblio").select("*").order("created_at");
+    if (error) { setMsg("Export impossible : " + error.message); return; }
+    if (!data?.length) { setMsg("Bibliotheque vide : rien a exporter."); return; }
+    const blob = new Blob([JSON.stringify({ biblio: data }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "interacto-bibliotheque.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    setMsg(data.length + " question(s) exportee(s).");
+  }
+
+  async function importBiblio(e) {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    let rows;
+    try {
+      const data = JSON.parse(await f.text());
+      rows = Array.isArray(data) ? data : data?.biblio;
+      if (!Array.isArray(rows)) throw new Error("format");
+    } catch {
+      setMsg("Fichier illisible : attend un export JSON de bibliotheque.");
+      return;
+    }
+    const { data: existing } = await supabase.from("biblio").select("kind, question");
+    const seen = new Set((existing ?? []).map((r) => r.kind + "||" + norm(r.question)));
+    let added = 0;
+    let skipped = 0;
+    for (const r of rows) {
+      if (!r || !r.kind || !r.question) { skipped++; continue; }
+      const key = r.kind + "||" + norm(r.question);
+      if (seen.has(key)) { skipped++; continue; }
+      const { error } = await supabase.from("biblio").insert({
+        kind: r.kind,
+        question: r.question,
+        category: r.category ?? null,
+        image_url: r.image_url ?? null,
+        explanation: r.explanation ?? null,
+        keywords: r.keywords ?? null,
+        multi: !!r.multi,
+        duration_sec: r.duration_sec ?? null,
+        options: Array.isArray(r.options) ? r.options : [],
+        owner_email: meEmail
+      });
+      if (error) { skipped++; continue; }
+      seen.add(key);
+      added++;
+    }
+    setMsg("Import bibliotheque : " + added + " ajoutee(s), " + skipped + " ignoree(s) (doublons ou format).");
+    await loadBiblio();
+  }
+
   async function upImg(e) {
     const f = e.target.files && e.target.files[0];
     if (!f) return;
@@ -527,46 +854,90 @@ function HostInner({ code }) {
   }
 
   async function exportPDF() {
+    const esc = (x) => (x ?? "").toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const ids = acts.map((a) => a.id);
-    if (!ids.length) return setMsg("Aucune activité à exporter.");
+    if (!ids.length) return setMsg("Aucune activite a exporter.");
     const { data: allOpts } = await supabase.from("options").select("*").in("activity_id", ids);
     const { data: resps } = await supabase.from("responses").select("*").in("activity_id", ids);
-    const lines = [];
-    acts.forEach((a) => {
-      lines.push("<h2>" + a.question + "</h2>");
-      const rs = (resps ?? []).filter((r) => r.activity_id === a.id);
-      if (a.kind === "cloud") {
+    const optByAct = new Map();
+    (allOpts ?? []).forEach((o) => { if (!optByAct.has(o.activity_id)) optByAct.set(o.activity_id, []); optByAct.get(o.activity_id).push(o); });
+    const respByAct = new Map();
+    (resps ?? []).forEach((r) => { if (!respByAct.has(r.activity_id)) respByAct.set(r.activity_id, []); respByAct.get(r.activity_id).push(r); });
+    const kindLabel = (k) => k === "poll" ? "Sondage" : k === "quiz" ? "Quiz" : k === "cloud" ? "Nuee de mots" : k === "rank" ? "Classement" : k === "open" ? "Texte libre" : k === "rating" ? "Jauge 1-5" : k;
+    const rowBar = (label, n, tot, good) => {
+      const pct = tot ? Math.round((n / tot) * 100) : 0;
+      return "<div class='rrow'><span class='rlab'>" + (good ? "&#10004; " : "") + label + "</span><span class='rtrack'><span class='rfill" + (good ? " good" : "") + "' style='width:" + pct + "%'></span></span><span class='rnum'>" + n + " (" + pct + "%)</span></div>";
+    };
+    let qTot = 0;
+    let qOk = 0;
+    acts.filter((a) => a.kind === "quiz").forEach((a) => {
+      const os = (optByAct.get(a.id) ?? []).sort((x, y) => x.position - y.position);
+      (respByAct.get(a.id) ?? []).forEach((r) => {
+        qTot++;
+        if (a.multi) {
+          const cs = new Set(os.filter((o) => o.is_correct).map((o) => o.id));
+          if (r.option_ids?.length === cs.size && r.option_ids.every((x) => cs.has(x))) qOk++;
+        } else if (r.option_id === a.correct_id) qOk++;
+      });
+    });
+    const participants = new Set((resps ?? []).map((r) => r.nickname || "Anonyme")).size;
+    const d = new Date();
+    const parts = [];
+    parts.push("<h1>Rapport de session " + esc(code.slice(0, 3)) + " " + esc(code.slice(3)) + "</h1>");
+    parts.push("<p class='meta'>Genere le " + d.toLocaleDateString("fr-FR") + " a " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) + " - " + acts.length + " question(s) - " + participants + " participant(s)" + (qTot ? " - reussite quiz : " + Math.round((100 * qOk) / Math.max(1, qTot)) + "% (" + qOk + "/" + qTot + ")" : "") + "</p>");
+    acts.forEach((a, i) => {
+      const os = (optByAct.get(a.id) ?? []).sort((x, y) => x.position - y.position);
+      const rs = respByAct.get(a.id) ?? [];
+      let body = "";
+      if (a.kind === "cloud" || a.kind === "open") {
         const c = {};
-        rs.forEach((r) => {
-          const k = norm(r.word);
-          c[k] = (c[k] ?? 0) + 1;
-        });
+        rs.forEach((r) => { const k = norm(r.word); c[k] = (c[k] ?? 0) + 1; });
         const items = Object.entries(c).sort((x, y) => y[1] - x[1]);
-        lines.push("<p>" + items.map(([w, n]) => w + " (" + n + ")").join(" - ") + "</p>");
+        body = items.length ? "<p class='words'>" + items.map(([w, n]) => esc(w) + " <b>(" + n + ")</b>").join(" &middot; ") + "</p>" : "<p class='none'>Aucune reponse.</p>";
+      } else if (a.kind === "rating") {
+        const vals = rs.map((r) => r.rating).filter((v) => v != null);
+        const avg = vals.length ? (vals.reduce((s2, v) => s2 + v, 0) / vals.length).toFixed(1) : null;
+        const c = [0, 0, 0, 0, 0, 0];
+        vals.forEach((v) => { if (v >= 1 && v <= 5) c[v]++; });
+        body = "<p>Moyenne : <b>" + (avg ?? "-") + "/5</b> (" + rs.length + " vote(s))</p>" + [1, 2, 3, 4, 5].map((v) => rowBar(esc(String(v)) + " etoile" + (v > 1 ? "s" : ""), c[v], rs.length)).join("");
       } else {
-        const opts = (allOpts ?? []).filter((o) => o.activity_id === a.id).sort((x, y) => x.position - y.position);
         const c = {};
         rs.forEach((r) => {
           if (r.option_ids?.length) r.option_ids.forEach((oid) => { c[oid] = (c[oid] ?? 0) + 1; });
           else if (r.option_id) c[r.option_id] = (c[r.option_id] ?? 0) + 1;
         });
-        opts.forEach((o) => {
-          const n = c[o.id] ?? 0;
-          const pct = rs.length ? Math.round((n / rs.length) * 100) : 0;
-          lines.push("<p>" + o.label + " : " + n + " (" + pct + "%)</p>");
-        });
+        body = os.map((o) => {
+          const good = a.kind === "quiz" && (a.multi ? o.is_correct : o.id === a.correct_id);
+          return rowBar(esc(o.label), c[o.id] ?? 0, rs.length, good);
+        }).join("") + (os.length ? "" : "<p class='none'>Aucune option.</p>");
       }
+      parts.push("<div class='q'><h2>" + (i + 1) + ". [" + kindLabel(a.kind) + "] " + esc(a.question) + "</h2>" + (a.category ? "<p class='meta'>Categorie : " + esc(a.category) + "</p>" : "") + body + (a.explanation ? "<p class='expl'><b>Explication :</b> " + esc(a.explanation) + "</p>" : "") + "</div>");
     });
     const w = window.open("", "_blank");
     if (!w) {
-      setMsg("Autorisez les fenêtres surgissantes pour l'export PDF.");
+      setMsg("Autorisez les fenetres surgissantes pour l'export PDF.");
       return;
     }
     w.document.write(
-      "<html><head><title>Rapport Interacto " + code + "</title>" +
-      "<style>body{font-family:-apple-system,Arial,sans-serif;max-width:700px;margin:24px auto;padding:0 16px;color:#0f172a}h1{font-size:22px}h2{font-size:17px;margin-top:20px}p{margin:4px 0}</style>" +
-      "</head><body><h1>Rapport de session " + code.slice(0, 3) + " " + code.slice(3) + "</h1>" +
-      lines.join("") + "</body></html>"
+      "<html><head><title>Rapport Interacto " + esc(code) + "</title>" +
+      "<style>" +
+      "body{font-family:-apple-system,Arial,sans-serif;max-width:760px;margin:24px auto;padding:0 18px;color:#0f172a;background:#ffffff}" +
+      "h1{font-size:22px;margin-bottom:2px}" +
+      ".meta{color:#64748b;font-size:12px;margin:2px 0 14px}" +
+      ".q{page-break-inside:avoid;border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;margin-bottom:14px}" +
+      "h2{font-size:16px;margin:0 0 6px}" +
+      ".rrow{display:flex;align-items:center;gap:8px;margin:4px 0}" +
+      ".rlab{flex:0 0 38%;text-align:right;font-size:13px;overflow:hidden;text-overflow:ellipsis}" +
+      ".rtrack{flex:1;height:14px;background:#eef2f7;border-radius:7px;overflow:hidden}" +
+      ".rfill{display:block;height:100%;background:#818cf8;border-radius:7px}" +
+      ".rfill.good{background:#16a34a}" +
+      ".rnum{flex:0 0 84px;font-size:12px;font-weight:600}" +
+      ".words{line-height:1.7}" +
+      ".none{color:#94a3b8;font-style:italic}" +
+      ".expl{margin-top:8px;background:#eef2ff;border-left:3px solid #6366f1;padding:6px 10px;border-radius:6px;font-size:13px}" +
+      "@media print{body{margin:0;max-width:none}}" +
+      "</style></head><body>" + parts.join("") +
+      "<p class='meta'>Concu par Dr A. BELHAKEM - Interacto</p></body></html>"
     );
     w.document.close();
   }
@@ -577,6 +948,7 @@ function HostInner({ code }) {
     return t || r.participant_key || String(r.id);
   };
   const pcol = (nm) => WCOL[(nm || "").split("").reduce((s2, ch) => s2 + ch.charCodeAt(0), 0) % WCOL.length];
+
   async function showStats() {
     if (!acts.length) { setMsg("Aucune question dans la seance."); return; }
     setEndRecap(true);
@@ -995,10 +1367,11 @@ const [music, setMusic] = useState(false);
     if (!playing || !presId) return;
     let alive = true;
     const poll = async () => {
-      const { data: pres } = await supabase.from("presentations").select("current_activity_id, defile, ended").eq("id", presId).single();
+      const { data: pres } = await supabase.from("presentations").select("current_activity_id, defile, paused, ended").eq("id", presId).single();
       if (!alive || !pres) return;
+      if (pres.paused !== undefined) setPaused((pv) => (pv === !!pres.paused ? pv : !!pres.paused));
       if (!pres.defile) {
-        if (pres.ended && acts.length) {
+        if (pres.ended && acts.length && !endRecap) {
           const last = acts[acts.length - 1];
           if (!current || current.id !== last.id) {
             await showActivity(last.id);
@@ -1020,7 +1393,7 @@ const [music, setMusic] = useState(false);
           setPlaying(false);
           return;
         }
-        if (Date.now() - playStart.current > 6000) setPlaying(false);
+        setPlaying(false);
         return;
       }
       if (pres.current_activity_id && current?.id !== pres.current_activity_id) {
@@ -1028,8 +1401,9 @@ const [music, setMusic] = useState(false);
         return;
       }
       if (!current || current.id !== pres.current_activity_id) return;
-      const { data: act } = await supabase.from("activities").select("status, revealed, opened_at").eq("id", current.id).single();
+      const { data: act } = await supabase.from("activities").select("status, revealed, opened_at, duration_sec").eq("id", current.id).single();
       if (!alive || !act) return;
+      setCurrent((c) => (c && c.duration_sec !== act.duration_sec ? { ...c, duration_sec: act.duration_sec } : c));
       if (act.status === "closed" && current.status === "open") {
         setRevealed(true);
         setCurrent((c) => (c ? { ...c, status: "closed", revealed: true, opened_at: act.opened_at } : c));
@@ -1050,13 +1424,38 @@ const [music, setMusic] = useState(false);
     return () => { alive = false; clearInterval(t); };
   }, [playing, presId, current?.id, current?.status, acts.length]);
 
+  useEffect(() => {
+    if (!presId || playing) return;
+    let alive = true;
+    const beat = async () => {
+      const { data: pres } = await supabase.from("presentations").select("current_activity_id, defile, paused, ended").eq("id", presId).single();
+      if (!alive || !pres) return;
+      if (pres.paused !== undefined) setPaused((pv) => (pv === !!pres.paused ? pv : !!pres.paused));
+      if (pres.current_activity_id && current?.id !== pres.current_activity_id) {
+        setEndRecap(false);
+        await showActivity(pres.current_activity_id);
+        return;
+      }
+      if (pres.defile) { setPlaying(true); playStart.current = Date.now(); return; }
+      if (current) {
+        const { data: act } = await supabase.from("activities").select("status, revealed, duration_sec, opened_at").eq("id", current.id).single();
+        if (!alive || !act) return;
+        setCurrent((c) => (c && (c.status !== act.status || c.revealed !== act.revealed || c.duration_sec !== act.duration_sec) ? { ...c, status: act.status, revealed: act.revealed, duration_sec: act.duration_sec, opened_at: act.opened_at } : c));
+        setRevealed((rv) => (rv === !!act.revealed ? rv : !!act.revealed));
+      }
+    };
+    beat();
+    const t = setInterval(beat, 5000);
+    return () => { alive = false; clearInterval(t); };
+  }, [presId, playing, current?.id]);
+
   return (
     <div className="wrap hostwrap">
       <div className="card">
         <div className="row spread wrap">
           <div>
             <p className="muted small">Rejoignez sur votre téléphone :</p>
-            <p className="code">{code.slice(0, 3)} {code.slice(3)}</p>
+            <p className="code">{code.slice(0, 3)} {code.slice(3)} {presTitle ? <span className="hosttitle">{presTitle}</span> : null}</p>
             <p className="muted small">{joinUrl}</p>
             <Qr url={joinUrl} />
           </div>
@@ -1064,6 +1463,9 @@ const [music, setMusic] = useState(false);
                         <div className="row gap">
               <button className="btn" onClick={() => navigator.clipboard?.writeText(joinUrl)}>
                 Copier le lien
+              </button>
+              <button className="btn" onClick={() => { const v = !light; setLight(v); localStorage.setItem("interacto_theme", v ? "light" : "dark"); }}>
+                {light ? "Mode sombre" : "Mode clair"}
               </button>
               <button className="btn" onClick={() => { window.location.hash = "#/"; }}>
                 Terminer la séance
@@ -1082,7 +1484,25 @@ const [music, setMusic] = useState(false);
 
       {msg && <p className="error">{msg}</p>}
 
-      <div className="card screen" onDoubleClick={(e) => e.currentTarget.classList.toggle("fs")}><div className="credit">Conçu par Dr A. BELHAKEM</div>
+      <div className={"card screen" + (screenLight ? " screenlight" : "") + (fsOn ? " fs" : "")} onDoubleClick={() => setFsOn((v) => !v)}>
+          <button className="btn slim" style={{ position: "absolute", top: "8px", left: "14px", zIndex: 5 }} onClick={() => { const v = !screenLight; setScreenLight(v); localStorage.setItem("interacto_screenlight", v ? "light" : "dark"); }}>{screenLight ? "Fond sombre" : "Fond clair"}</button>
+          <div className="credit">Conçu par Dr A. BELHAKEM · <span className="muted small">ver T15</span></div>
+        {liveTeams !== null && (
+          <div className="podium">
+            <p className="podtitle">Concours par equipes</p>
+            {liveTeams.length === 0 && <p className="muted">En attente : verrouillez un quiz pour voir les scores.</p>}
+            {liveTeams.map((t, i) => (
+              <div key={t.team} className="podrow">
+                <span className="podrank">{i === 0 ? "1er" : i + 1}</span>
+                <span className="podname">Equipe {t.team}</span>
+                <div className="bar-track podtrack">
+                  <div className="bar-fill" style={{ width: Math.round((t.correct / Math.max(1, liveTeams[0].correct)) * 100) + "%", background: TCOL[(t.team - 1 + TCOL.length) % TCOL.length] }}></div>
+                </div>
+                <b className="podpts">{t.correct} pts</b>
+              </div>
+            ))}
+          </div>
+        )}
         {endRecap ? null : current ? (
           <>
             <div className="row spread wrap">
@@ -1415,6 +1835,12 @@ const [music, setMusic] = useState(false);
             <button className="btn slim" onClick={() => reuse(a)}>
               Réutiliser
             </button>
+            <button className="btn slim" onClick={() => reprogram(a)}>
+              Dupliquer
+            </button>
+            <button className="btn slim" onClick={() => editActivity(a)}>
+              Modifier
+            </button>
           </span>
         ))}
       </div>
@@ -1429,6 +1855,13 @@ const [music, setMusic] = useState(false);
             <button className="btn warm" onClick={() => toggleOpen(current)}>
               {current.status === "open" ? "Verrouiller" : "Ouvrir"}
             </button>
+            {(current.kind === "quiz" || current.kind === "rating") && current.status === "open" && (
+              <>
+                <button className="btn slim" onClick={() => addTime(15)}>+15s</button>
+                <button className="btn slim" onClick={() => addTime(30)}>+30s</button>
+                <button className="btn slim" onClick={() => addTime(-15)}>-15s</button>
+              </>
+            )}
             <button
               className="btn warm"
               onClick={async () => {
@@ -1475,6 +1908,7 @@ const [music, setMusic] = useState(false);
             <button className="btn bilan" onClick={showBoard}>Classement</button>
             <button className="btn bilan" onClick={showStats}>Stats eleves</button>
             <button className="btn bilan" onClick={demoRecap}>Demo</button>
+            <button className="btn bilan" onClick={toggleLiveTeams}>{liveTeams === null ? "Concours equipes" : "Masquer concours"}</button>
             <button className="btn bilan" onClick={exportCSV}>Export CSV</button>
             <button className="btn bilan" onClick={exportPDF}>Rapport PDF</button>
             {current.kind === "quiz" && revealed && totalVotes > 0 && (() => {
@@ -1549,6 +1983,7 @@ const [music, setMusic] = useState(false);
               {q.body}{q.nickname ? <span className="small" style={{ color: pcol(q.nickname), fontWeight: 700 }}> - {q.nickname}</span> : null}
             </span>
             <button className="btn slim" onClick={() => setFsQ(q)}>Ecran</button>
+            <button className="btn slim" onClick={() => stuToActivity(q)}>En activite</button>
             <button className="btn slim" onClick={() => answerQ(q)}>{q.answered ? "Reouvrir" : "Repondu"}</button>
             <button className="btn slim" onClick={() => delQ(q)}>Supprimer</button>
           </div>
@@ -1565,6 +2000,86 @@ const [music, setMusic] = useState(false);
           onChange={(e) => setImportTxt(e.target.value)}
         />
         <button className="btn primary" onClick={importBulk}>Importer</button>
+      </div>
+
+      <div className="card">
+        <h3>Bibliotheque de questions</h3>
+        <div className="row gap">
+          <button className="btn slim" onClick={exportBiblio}>Exporter en fichier</button>
+          <label className="btn slim">Importer un fichier
+            <input type="file" accept="application/json,.json" style={{ display: "none" }} onChange={importBiblio} />
+          </label>
+          <button className={"btn slim" + (biblioScope === "all" ? " good" : "")} onClick={() => setBiblioScope("all")}>Tout le monde</button>
+          <button className={"btn slim" + (biblioScope === "mine" ? " good" : "")} onClick={() => setBiblioScope("mine")}>Mes questions</button>
+        </div>
+        {biblio === null ? (
+          <button className="btn" onClick={loadBiblio}>Ouvrir ma bibliotheque</button>
+        ) : (
+          <>
+            <input
+              className="input"
+              placeholder="Rechercher (question ou categorie)..."
+              value={biblioSearch}
+              onChange={(e) => setBiblioSearch(e.target.value)}
+            />
+            {[...new Set(biblio.map((f) => (f.category ?? "").trim()).filter(Boolean))].length > 0 && (
+              <div className="row gap wrap">
+                <button className={"btn slim" + (!biblioSearch ? " good" : "")} onClick={() => setBiblioSearch("")}>Toutes</button>
+                {[...new Set(biblio.map((f) => (f.category ?? "").trim()).filter(Boolean))].sort().map((cat) => (
+                  <button key={cat} className={"btn slim" + (biblioSearch === cat ? " good" : "")} onClick={() => setBiblioSearch(biblioSearch === cat ? "" : cat)}>{cat}</button>
+                ))}
+              </div>
+            )}
+            <div className="row gap">
+              <button
+                className="btn slim"
+                onClick={() => setBiblioSel(new Set(biblio.filter((f) =>
+                  (biblioScope === "all" || (f.owner_email ?? "") === (meEmail ?? "")) &&
+                  (!biblioSearch.trim() ||
+                  f.question.toLowerCase().includes(biblioSearch.toLowerCase()) ||
+                  (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase()))
+                ).map((f) => f.id)))}
+              >
+                Tout selectionner
+              </button>
+              <button className="btn slim" onClick={() => setBiblioSel(new Set())}>Deselectionner</button>
+              <button className="btn slim warm" onClick={delBiblioSel} disabled={biblioSel.size === 0}>
+                Supprimer la selection ({biblioSel.size})
+              </button>
+            </div>
+            {biblio.length === 0 && <p className="muted">Bibliotheque vide : creez une question puis cliquez sur Enregistrer dans la bibliotheque.</p>}
+            {biblio
+              .filter((f) =>
+                (biblioScope === "all" || (f.owner_email ?? "") === (meEmail ?? "")) &&
+                (!biblioSearch.trim() ||
+                f.question.toLowerCase().includes(biblioSearch.toLowerCase()) ||
+                (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase()))
+              )
+              .map((f) => (
+                <div key={f.id} className="row gap" style={{ alignItems: "center", marginBottom: "6px", flexWrap: "wrap" }}>
+                  <input
+                    type="checkbox"
+                    checked={biblioSel.has(f.id)}
+                    onChange={() => {
+                      const s = new Set(biblioSel);
+                      if (s.has(f.id)) s.delete(f.id); else s.add(f.id);
+                      setBiblioSel(s);
+                    }}
+                  />
+                  <span className="badge">{f.kind === "poll" ? "Sondage" : f.kind === "quiz" ? "Quiz" : f.kind === "cloud" ? "Nuage" : f.kind === "rank" ? "Classement" : f.kind === "open" ? "Texte" : f.kind === "rating" ? "Jauge" : f.kind}</span>
+                  <span style={{ flex: 1, minWidth: "180px" }}>
+                    {f.question}
+                    {f.category ? <span className="muted small"> [{f.category}]</span> : null}
+                    {f.owner_email ? <span className="muted small"> &mdash; {f.owner_email}</span> : null}
+                  </span>
+                  <button className="btn slim" onClick={() => loadBiblioInto(f)}>Charger</button>
+                  <button className="btn slim good" onClick={() => insertBiblio(f)}>Inserer</button>
+                  <button className="btn slim" onClick={() => delBiblio(f)}>Retirer</button>
+                </div>
+              ))}
+            {biblio.length > 0 && <p className="muted small">Charger = remplir le formulaire ci-dessous. Inserer = ajouter directement a la seance.</p>}
+          </>
+        )}
       </div>
 
       <div className="card">
@@ -1681,8 +2196,18 @@ const [music, setMusic] = useState(false);
             onChange={(e) => setForm({ ...form, duration: e.target.value })}
           />
         )}
-        <button className="btn full" onClick={() => createActivity(false)}>Ajouter à la séance</button>
-        <button className="btn primary full" onClick={() => createActivity(true)}>Créer et projeter</button>
+        {editId ? (
+          <>
+            <button className="btn primary full" onClick={() => createActivity(false)}>Enregistrer les modifications</button>
+            <button className="btn lit full" onClick={() => { setEditId(null); setForm({ ...form, question: "", options: ["", ""], corrects: [], vf: false, image_url: null, explanation: "", keywords: "" }); setMsg("Modification annulee."); }}>Annuler la modification</button>
+          </>
+        ) : (
+          <>
+            <button className="btn full" onClick={() => createActivity(false)}>Ajouter à la séance</button>
+            <button className="btn primary full" onClick={() => createActivity(true)}>Créer et projeter</button>
+          </>
+        )}
+        <button className="btn lit full" onClick={saveBiblio}>Enregistrer dans la bibliotheque</button>
       </div>
     </div>
   );

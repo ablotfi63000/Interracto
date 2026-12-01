@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interacto : sauvegarde et restauration</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 24px; background: #0f172a; color: #e2e8f0; }
+  h1 { font-size: 22px; }
+  h2 { font-size: 17px; color: #94a3b8; }
+  input { display: block; width: 100%; box-sizing: border-box; margin: 8px 0; padding: 10px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: #e2e8f0; font-size: 16px; }
+  button { background: #4f46e5; color: #fff; border: 0; border-radius: 10px; padding: 12px 18px; font-size: 16px; margin: 6px 6px 6px 0; }
+  button.rouge { background: #b91c1c; }
+  #main { display: none; }
+  #log { background: #1e293b; border-radius: 10px; padding: 12px; font-size: 13px; white-space: pre-wrap; min-height: 60px; margin-top: 16px; }
+  .ok { color: #4ade80; } .err { color: #f87171; }
+</style>
+</head>
+<body>
+<h1>Interacto : sauvegarde / restauration</h1>
+<h2>Outil présentateur. La restauration remplace TOUT le contenu de la base par le fichier choisi.</h2>
+
+<div id="login">
+  <input id="email" type="email" placeholder="Email présentateur" autocomplete="username">
+  <input id="password" type="password" placeholder="Mot de passe" autocomplete="current-password">
+  <button onclick="connexion()">Connexion</button>
+</div>
+
+<div id="main">
+  <h2>Sauvegarder toute la base dans un fichier</h2>
+  <button onclick="sauvegarder()">Sauvegarder (télécharger le fichier)</button>
+  <h2>Restaurer depuis un fichier</h2>
+  <input id="fichier" type="file" accept=".json,application/json">
+  <button class="rouge" onclick="restaurer()">Restaurer (remplace tout)</button>
+</div>
+
+<div id="log"></div>
+
+<script>
+var SB_URL = "https://hsmfalizjazmiqmotqjj.supabase.co";
+var SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhzbWZhbGl6amF6bWlxbW90cWpqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU3MTU2NTMsImV4cCI6MjExMTI5MTY1M30._abQl7QzKxDHZaWc-x_rHwM7WMZCjA1VvGVTjP0waIQ";
+var TABLES = ["presentations", "activities", "options", "responses", "reactions", "biblio"];
+var ORDRE_INSERT = ["presentations", "activities", "options", "responses", "reactions", "biblio"];
+var ORDRE_DELETE = ["biblio", "reactions", "responses", "options", "activities", "presentations"];
+var token = null;
+var logEl = document.getElementById("log");
+
+function log(msg, classe) {
+  var ligne = document.createElement("div");
+  ligne.textContent = msg;
+  if (classe) ligne.className = classe;
+  logEl.appendChild(ligne);
+}
+
+async function api(chemin, options) {
+  options = options || {};
+  options.headers = Object.assign({ apikey: SB_KEY }, options.headers || {});
+  if (token) options.headers["Authorization"] = "Bearer " + token;
+  var r = await fetch(SB_URL + chemin, options);
+  if (!r.ok) {
+    var t = "";
+    try { t = await r.text(); } catch (e) {}
+    throw new Error("HTTP " + r.status + " " + t.slice(0, 200));
+  }
+  if (r.status === 204) return null;
+  var t = "";
+  try { t = await r.text(); } catch (e) { return null; }
+  if (!t) return null;
+  try { return JSON.parse(t); } catch (e) { return null; }
+}
+
+async function connexion() {
+  logEl.innerHTML = "";
+  try {
+    var r = await fetch(SB_URL + "/auth/v1/token?grant_type=password", {
+      method: "POST",
+      headers: { apikey: SB_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: document.getElementById("email").value, password: document.getElementById("password").value })
+    });
+    var d = await r.json();
+    if (!r.ok || !d.access_token) throw new Error(d.error_description || d.msg || "Echec de connexion");
+    token = d.access_token;
+    document.getElementById("login").style.display = "none";
+    document.getElementById("main").style.display = "block";
+    log("Connecte. Sauvegarde et restauration disponibles.", "ok");
+  } catch (e) {
+    log("Connexion impossible : " + e.message, "err");
+  }
+}
+
+async function lignes(table) {
+  return await api("/rest/v1/" + table + "?select=*&limit=100000");
+}
+
+async function sauvegarder() {
+  logEl.innerHTML = "";
+  try {
+    var data = { outil: "interacto", version: 1, date: new Date().toISOString(), tables: {} };
+    var total = 0;
+    for (var i = 0; i < TABLES.length; i++) {
+      var t = TABLES[i];
+      var rows = await lignes(t);
+      data.tables[t] = rows;
+      total += rows.length;
+      log(t + " : " + rows.length + " lignes");
+    }
+    var blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    var d = new Date().toISOString().slice(0, 10);
+    a.download = "interacto-sauvegarde-" + d + ".json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    log("Fichier de sauvegarde telecharge (" + total + " lignes au total).", "ok");
+  } catch (e) {
+    log("Sauvegarde impossible : " + e.message, "err");
+  }
+}
+
+async function vider(table) {
+  await api("/rest/v1/" + table + "?id=not.is.null", { method: "DELETE" });
+}
+
+async function inserer(table, rows) {
+  var PAR = 500;
+  for (var i = 0; i < rows.length; i += PAR) {
+    var lot = rows.slice(i, i + PAR);
+    await api("/rest/v1/" + table, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Prefer": "return=minimal" },
+      body: JSON.stringify(lot)
+    });
+  }
+}
+
+async function restaurer() {
+  logEl.innerHTML = "";
+  var f = document.getElementById("fichier").files[0];
+  if (!f) { log("Choisis d abord un fichier de sauvegarde.", "err"); return; }
+  var texte = await f.text();
+  var data;
+  try { data = JSON.parse(texte); } catch (e) { log("Fichier illisible : ce n est pas un JSON valide.", "err"); return; }
+  if (!data.outil || data.outil !== "interacto" || !data.tables) { log("Ce fichier n est pas une sauvegarde Interacto.", "err"); return; }
+  var c1 = confirm("ATTENTION : la restauration va EFFACER toute la base actuelle et la remplacer par le fichier (" + Object.keys(data.tables).length + " tables, sauvegarde du " + (data.date || "?") + ").\n\nContinuer ?");
+  if (!c1) { log("Restauration annulee.", "err"); return; }
+  var c2 = confirm("Derniere confirmation : vraiment tout remplacer ?\nCette action est definitive pour le contenu actuel.");
+  if (!c2) { log("Restauration annulee.", "err"); return; }
+  try {
+    for (var i = 0; i < ORDRE_DELETE.length; i++) {
+      var t = ORDRE_DELETE[i];
+      await vider(t);
+      log(t + " : contenu actuel efface");
+    }
+    for (var j = 0; j < ORDRE_INSERT.length; j++) {
+      var t2 = ORDRE_INSERT[j];
+      var rows = data.tables[t2] || [];
+      await inserer(t2, rows);
+      log(t2 + " : " + rows.length + " lignes restaurees");
+    }
+    log("Restauration terminee avec succes.", "ok");
+  } catch (e) {
+    log("Restauration interrompue : " + e.message, "err");
+  }
+}
+</script>
+</body>
+</html>

@@ -15,6 +15,8 @@ export default function Home() {
   const [ntitle, setNtitle] = useState("");
   const [nteams, setNteams] = useState("");
   const [me, setMe] = useState(undefined);
+  const [light, setLight] = useState(localStorage.getItem("interacto_theme") === "light");
+  useEffect(() => { document.body.classList.toggle("light", light); }, [light]);
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setMe(data.session ? data.session.user : null); });
     const sub = supabase.auth.onAuthStateChange((evt, s) => { setMe(s ? s.user : null); });
@@ -99,11 +101,19 @@ export default function Home() {
   return (
     <div className="wrap center">
       <div className="card narrow">
-        <h1>Interacto <span className="byline">By Dr A. BELHAKEM</span></h1>
+        <div className="row spread" style={{ alignItems: "center" }}>
+          <h1>Interacto <span className="byline">By Dr A. BELHAKEM</span></h1>
+          <button
+            className="btn slim"
+            onClick={() => { const v = !light; setLight(v); localStorage.setItem("interacto_theme", v ? "light" : "dark"); }}
+          >
+            {light ? "Mode sombre" : "Mode clair"}
+          </button>
+        </div>
         <p className="muted">Sondages, quiz et nuages de mots en direct. Gratuit, sans compte.</p>
 
         <input
-          className="input"
+          className="input title-input"
           placeholder="Titre de la séance (optionnel)"
           value={ntitle}
           onChange={(e) => setNtitle(e.target.value)}
@@ -152,7 +162,7 @@ export default function Home() {
             <div key={s.code} className="row spread wrap">
               <div>
                 <span className="recent-code">{s.code.slice(0, 3)} {s.code.slice(3)}</span>
-                {s.title && <p className="muted small"><b>{s.title}</b></p>}
+                {s.title && <p className="muted small recent-title"><b>{s.title}</b></p>}
                 {s.created_at && <p className="muted small">{fmtDate(s.created_at)}</p>}
               </div>
                             <div className="row">
