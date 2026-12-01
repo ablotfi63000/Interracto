@@ -238,3 +238,23 @@ body.light .hosttitle { color: #d97706; }
 .card.screen.fs > :last-child { margin-bottom: auto; }
 /* VER117 */
 .ver { font-size: 11px; font-weight: 400; color: #7a8699; letter-spacing: 0.5px; margin-left: 2px; }
+
+/* PODCSS126 podium anime */
+.podstage { display: flex; align-items: flex-end; justify-content: center; gap: 14px; position: relative; margin: 12px 0 18px 0; min-height: 190px; }
+.podconf { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.podcol { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+.podhead { text-align: center; margin-bottom: 8px; animation: podfade .5s ease-out forwards; opacity: 0; }
+.pods1 { animation-delay: 1.3s; }
+.pods2 { animation-delay: 1.9s; }
+.pods3 { animation-delay: 2.5s; }
+.podmedal { font-size: 1.8rem; display: block; }
+.podteam { font-weight: 700; margin: 2px 0; }
+.podpts2 { color: #a5b4fc; font-weight: 600; }
+.podblock { width: clamp(90px, 18%, 150px); border-radius: 10px 10px 0 0; display: flex; align-items: flex-start; justify-content: center; padding-top: 10px; font-weight: 800; font-size: 1.5rem; color: rgba(255,255,255,.92); transform: translateY(100%); }
+.b1 { height: 150px; background: linear-gradient(180deg,#fbbf24,#f59e0b); animation: podrise .7s cubic-bezier(.2,.8,.3,1) 1.1s forwards, podglow 2s ease-in-out 2s infinite; }
+.b2 { height: 105px; background: linear-gradient(180deg,#cbd5e1,#94a3b8); animation: podrise .7s cubic-bezier(.2,.8,.3,1) 1.7s forwards; }
+.b3 { height: 75px; background: linear-gradient(180deg,#d97706,#b45309); animation: podrise .7s cubic-bezier(.2,.8,.3,1) 2.3s forwards; }
+@keyframes podrise { to { transform: translateY(0); } }
+@keyframes podfade { to { opacity: 1; } }
+@keyframes podglow { 0%,100% { filter: brightness(1); } 50% { filter: brightness(1.25); } }
+@media (prefers-reduced-motion: reduce) { .podblock, .podhead { animation: none !important; transform: none; opacity: 1; } }

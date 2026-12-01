@@ -1508,6 +1508,27 @@ const [music, setMusic] = useState(false);
         {liveTeams !== null && (
           <div className="podium">
             <p className="podtitle">Concours par equipes</p>
+            {liveTeams.length > 0 && (
+              <div className="podstage">{/* PODIUM126 */}
+                <PodConfetti />
+                <div className="podcol">
+                  {liveTeams[1] && (
+                    <div className="podhead pods2"><span className="podmedal">&#129354;</span><p className="podteam">Equipe {liveTeams[1].team}</p><p className="podpts2">{liveTeams[1].correct} pts</p></div>
+                  )}
+                  {liveTeams[1] && <div className="podblock b2">2</div>}
+                </div>
+                <div className="podcol">
+                  <div className="podhead pods1"><span className="podmedal">&#129351;</span><p className="podteam">Equipe {liveTeams[0].team}</p><p className="podpts2">{liveTeams[0].correct} pts</p></div>
+                  <div className="podblock b1">1</div>
+                </div>
+                <div className="podcol">
+                  {liveTeams[2] && (
+                    <div className="podhead pods3"><span className="podmedal">&#129353;</span><p className="podteam">Equipe {liveTeams[2].team}</p><p className="podpts2">{liveTeams[2].correct} pts</p></div>
+                  )}
+                  {liveTeams[2] && <div className="podblock b3">3</div>}
+                </div>
+              </div>
+            )}
             {liveTeams.length === 0 && <p className="muted">En attente : verrouillez un quiz pour voir les scores.</p>}
             {liveTeams.map((t, i) => (
               <div key={t.team} className="podrow">
@@ -2231,3 +2252,28 @@ const [music, setMusic] = useState(false);
   );
 }
 
+
+function PodConfetti() { /* PODCONF126 */
+  useEffect(() => {
+    const cv = document.getElementById("podconf");
+    if (!cv) return;
+    const ctx = cv.getContext("2d");
+    cv.width = cv.clientWidth || 600;
+    cv.height = cv.clientHeight || 300;
+    let parts = [];
+    const colors = ["#fbbf24", "#6366f1", "#22c55e", "#ef4444", "#e879f9", "#38bdf8"];
+    for (let i = 0; i < 130; i++) parts.push({ x: cv.width / 2 + (Math.random() - 0.5) * cv.width * 0.5, y: cv.height * 0.6, vx: (Math.random() - 0.5) * 10, vy: -Math.random() * 12 - 4, s: 5 + Math.random() * 6, c: colors[Math.floor(Math.random() * colors.length)], r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.25 });
+    let raf = 0;
+    let stop = false;
+    const tick = () => {
+      if (stop) return;
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      parts.forEach((p) => { p.x += p.vx; p.y += p.vy; p.vy += 0.3; p.r += p.vr; ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.s / 2, p.s, p.s * 0.62); ctx.restore(); });
+      parts = parts.filter((p) => p.y < cv.height + 20);
+      if (parts.length) raf = requestAnimationFrame(tick);
+    };
+    const t = setTimeout(() => { raf = requestAnimationFrame(tick); }, 2100);
+    return () => { stop = true; cancelAnimationFrame(raf); clearTimeout(t); };
+  }, []);
+  return <canvas id="podconf" className="podconf"></canvas>;
+}
