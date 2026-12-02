@@ -1,17 +1,13 @@
-create or replace function clear_responses(p_code text)
-returns void
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  delete from responses
-  where activity_id in (
-    select a.id from activities a
-    join presentations p on p.id = a.presentation_id
-    where p.code = p_code
-  );
-end;
-$$;
-
-grant execute on function clear_responses(text) to anon, authenticated;
+const fs = require(`fs`);
+const Q = String.fromCharCode(34);
+const HOST = `/app/src/Host.jsx`;
+let h = fs.readFileSync(HOST, `utf8`);
+if (h.includes(`clear_responses`)) { console.log(`DEJA APPLIQUEE`); }
+else {
+  const a1 = `if (efface) { const { error } = await supabase.from(` + Q + `responses` + Q + `).delete().in(` + Q + `activity_id` + Q + `, ids); if (error) { setMsg(` + Q + `Erreur effacement : ` + Q + ` + error.message); return; } }`;
+  const b1 = `if (efface) { const { error } = await supabase.rpc(` + Q + `clear_responses` + Q + `, { p_code: code }); if (error) { setMsg(` + Q + `Erreur effacement : ` + Q + ` + error.message); return; } }`;
+  if (h.split(a1).length !== 2) { console.log(`ANCRE 1 INVALIDE - RIEN MODIFIE`); process.exit(1); }
+  h = h.replace(a1, b1);
+  fs.writeFileSync(HOST, h);
+  console.log(`PATCH OK rejouer effacement via RPC (1 ancre)`);
+}
