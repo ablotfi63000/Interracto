@@ -205,10 +205,10 @@ export default function Participant({ code }) {
     };
   }, [joined, code, participantKey]);
     const remaining =
-    activity && activity.opened_at && activity.status === "open"
+    activity && activity.opened_at && activity.status === "open" && activity.duration_sec !== 0
       ? Math.max(0, Math.round((new Date(activity.opened_at).getTime() + (activity.duration_sec || 30) * 1000 - now) / 1000))
       : null;
-  const locked = !activity || activity.status === "closed" || remaining === 0;
+  const locked = !activity || activity.status === "closed" || (activity.duration_sec !== 0 && remaining === 0);
 
   const vote = async (option) => {
     if (answered || locked) return;

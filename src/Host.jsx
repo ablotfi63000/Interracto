@@ -402,6 +402,14 @@ function HostInner({ code }) {
     setMsg("Question " + (idx + dir + 1) + " / " + acts.length);
   }
 
+  async function toggleChrono(a) {
+    if (a.status !== "open") { setMsg("Ouvrez d abord la question pour changer le mode chrono."); return; }
+    const s = a.duration_sec === 0 ? (Number(localStorage.getItem("interacto_durn")) || 30) : 0;
+    const { error } = await supabase.from("activities").update({ duration_sec: s, opened_at: new Date().toISOString() }).eq("id", a.id);
+    if (error) { setMsg("Erreur chrono : " + error.message); return; }
+    setCurrent((c) => (c ? { ...c, duration_sec: s, opened_at: new Date().toISOString() } : c));
+    setMsg(s === 0 ? "Sans chrono : verrouillez la question quand vous voulez." : "Chrono de " + s + " s relance.");
+  }
   async function addTime(sec) {
     if (!current) return;
     if (current.status !== "open") { setMsg("Ouvrez d abord la question pour ajuster le chrono."); return; }
@@ -1276,7 +1284,7 @@ function HostInner({ code }) {
   }
 
   const remaining =
-    current?.opened_at && current?.status === "open"
+    current?.opened_at && current?.status === "open" && current.duration_sec !== 0
       ? Math.max(0, Math.round((new Date(current.opened_at).getTime() + current.duration_sec * 1000 - now) / 1000))
       : null;
 
@@ -1961,6 +1969,7 @@ const [music, setMusic] = useState(false);
                 <button className="btn slim" onClick={() => addTime(15)}>+15s</button>
                 <button className="btn slim" onClick={() => addTime(30)}>+30s</button>
                 <button className="btn slim" onClick={() => addTime(-15)}>-15s</button>
+                <button className="btn slim" onClick={() => toggleChrono(current)}>{current.duration_sec === 0 ? "Chrono" : "Sans chrono"}</button>
               </>
             )}
             <button
