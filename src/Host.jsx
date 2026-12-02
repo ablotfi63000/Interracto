@@ -51,6 +51,14 @@ function HostInner({ code }) {
   const [recapView, setRecapView] = useState("general");
   const [recapData, setRecapData] = useState(null);
   const [recapFocus, setRecapFocus] = useState(null);
+  const [flash, setFlash] = useState(false);
+  const [flashKind, setFlashKind] = useState("quiz");
+  const [flashQ, setFlashQ] = useState("");
+  const [flashA, setFlashA] = useState("");
+  const [flashB, setFlashB] = useState("");
+  const [flashC, setFlashC] = useState("");
+  const [flashD, setFlashD] = useState("");
+  const [flashOK, setFlashOK] = useState(1);
   const [liveTeams, setLiveTeams] = useState(null);
   const [paused, setPaused] = useState(false);
   const advFn = useRef(null);
@@ -447,6 +455,48 @@ function HostInner({ code }) {
     await showActivity(a.id);
   }
 
+  async function poserFlash() {
+    const q = flashQ.trim();
+    if (!q) { setMsg("Flash : tapez la question."); return; }
+    const kind = flashKind;
+    const labels = [flashA, flashB, flashC, flashD].map((s) => (s || "").trim()).filter(Boolean);
+    if ((kind === "quiz" || kind === "poll") && labels.length < 2) { setMsg("Flash : tapez au moins 2 reponses."); return; }
+    if (kind === "quiz" && (flashOK < 1 || flashOK > labels.length)) { setMsg("Flash : cochez la bonne reponse."); return; }
+    const durn = Number(localStorage.getItem("interacto_durn")) || 30;
+    const { data: act, error: errF } = await supabase.from("activities").insert({
+      presentation_id: presId,
+      kind: kind,
+      question: q,
+      category: null,
+      multi: false,
+      duration_sec: kind === "quiz" ? durn : null,
+      position: acts.reduce((m, x) => Math.max(m, x.position ?? 0), 0) + 1,
+      status: "open",
+      opened_at: new Date().toISOString(),
+      image_url: null,
+      explanation: null,
+      keywords: null,
+    }).select().single();
+    if (!act || errF) { setMsg("Flash : " + (errF ? errF.message : "insertion echouee")); return; }
+    if (kind === "quiz" || kind === "poll") {
+      const { data: opts } = await supabase.from("options").insert(
+        labels.map((label, i) => ({ activity_id: act.id, label: label, position: i, is_correct: kind === "quiz" && flashOK === i + 1 }))
+      ).select();
+      if (kind === "quiz" && opts && opts[flashOK - 1]) {
+        await supabase.from("activities").update({ correct_id: opts[flashOK - 1].id }).eq("id", act.id);
+      }
+    }
+    await supabase.from("presentations").update({ current_activity_id: act.id }).eq("id", presId);
+    setFlash(false);
+    setFlashQ("");
+    setFlashA("");
+    setFlashB("");
+    setFlashC("");
+    setFlashD("");
+    setFlashOK(1);
+    await loadSession();
+    setMsg("Question flash posee : les eleves peuvent repondre.");
+  }
   async function reposer(a) {
     const { data: opts } = await supabase.from("options").select("*").eq("activity_id", a.id).order("position");
     const os = opts ?? [];
@@ -1950,6 +2000,39 @@ const [music, setMusic] = useState(false);
               Modifier
             </button>
           </span>
+      <div className="row gap wrap" style={{ marginBottom: 8 }}>
+        <button className="btn slim" onClick={() => setFlash(!flash)}>{flash ? "Fermer la question flash" : "Question flash"}</button>
+      </div>
+      {flash && (
+        <div className="row gap wrap" style={{ marginBottom: 8 }}>
+          <span className="grp"><span className="grp-t">Type</span>
+            <button className={"btn slim" + (flashKind === "quiz" ? " primary" : "")} onClick={() => setFlashKind("quiz")}>Quiz</button>
+            <button className={"btn slim" + (flashKind === "poll" ? " primary" : "")} onClick={() => setFlashKind("poll")}>Sondage</button>
+            <button className={"btn slim" + (flashKind === "open" ? " primary" : "")} onClick={() => setFlashKind("open")}>Texte libre</button>
+            <button className={"btn slim" + (flashKind === "cloud" ? " primary" : "")} onClick={() => setFlashKind("cloud")}>Nuage</button>
+          </span>
+          <span className="grp"><span className="grp-t">Question</span>
+            <input style={{ width: 260 }} value={flashQ} onChange={(e) => setFlashQ(e.target.value)} placeholder="Tapez la question" />
+          </span>
+          {(flashKind === "quiz" || flashKind === "poll") && (
+            <span className="grp"><span className="grp-t">Reponses</span>
+              <input style={{ width: 150 }} value={flashA} onChange={(e) => setFlashA(e.target.value)} placeholder="Reponse 1" />
+              <input style={{ width: 150 }} value={flashB} onChange={(e) => setFlashB(e.target.value)} placeholder="Reponse 2" />
+              {flashKind === "quiz" && (
+                <>
+                  <input style={{ width: 150 }} value={flashC} onChange={(e) => setFlashC(e.target.value)} placeholder="Reponse 3 (facultatif)" />
+                  <input style={{ width: 150 }} value={flashD} onChange={(e) => setFlashD(e.target.value)} placeholder="Reponse 4 (facultatif)" />
+                  <button className={"btn slim" + (flashOK === 1 ? " primary" : "")} onClick={() => setFlashOK(1)}>OK = 1</button>
+                  <button className={"btn slim" + (flashOK === 2 ? " primary" : "")} onClick={() => setFlashOK(2)}>OK = 2</button>
+                  <button className={"btn slim" + (flashOK === 3 ? " primary" : "")} onClick={() => setFlashOK(3)}>OK = 3</button>
+                  <button className={"btn slim" + (flashOK === 4 ? " primary" : "")} onClick={() => setFlashOK(4)}>OK = 4</button>
+                </>
+              )}
+            </span>
+          )}
+          <button className="btn warm" onClick={() => poserFlash()}>Poser</button>
+        </div>
+      )}
         ))}
       </div>
 
