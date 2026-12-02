@@ -1,4 +1,4 @@
-patch144.cjsconst fs = require(`fs`);
+const fs = require(`fs`);
 const CSS = `/app/src/styles.css`;
 let s = fs.readFileSync(CSS, `utf8`);
 if (s.includes(`.theme-clair .option`)) { console.log(`DEJA APPLIQUEE`); }
