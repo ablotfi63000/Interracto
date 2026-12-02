@@ -2000,6 +2000,9 @@ const [music, setMusic] = useState(false);
               Modifier
             </button>
           </span>
+        ))}
+      </div>
+
       <div className="row gap wrap" style={{ marginBottom: 8 }}>
         <button className="btn slim" onClick={() => setFlash(!flash)}>{flash ? "Fermer la question flash" : "Question flash"}</button>
       </div>
@@ -2033,8 +2036,6 @@ const [music, setMusic] = useState(false);
           <button className="btn warm" onClick={() => poserFlash()}>Poser</button>
         </div>
       )}
-        ))}
-      </div>
 
       {current && (
         <div className="row gap wrap ctrlbar">
