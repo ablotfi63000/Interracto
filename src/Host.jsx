@@ -48,6 +48,8 @@ function HostInner({ code }) {
   const [tstats, setTstats] = useState(null);
   const [pstats, setPstats] = useState(null);
   const [endRecap, setEndRecap] = useState(false);
+  const [podFinal, setPodFinal] = useState(false);
+  const [showLobby, setShowLobby] = useState(false);
   const [recapView, setRecapView] = useState("general");
   const [recapData, setRecapData] = useState(null);
   const [recapFocus, setRecapFocus] = useState(null);
@@ -1504,22 +1506,22 @@ const [music, setMusic] = useState(false);
 
 
   useEffect(() => {
-    if (!current || current.status !== "open" || online <= 0 || totalVotes < online || advBusy.current) return;
+    if (!current || current.status !== "open" || paused || cold || advBusy.current) return; if ((online <= 0 || totalVotes < online) && !(playing && remaining === 0)) return;
     advBusy.current = true;
     if (current && current.kind && String(current.kind).indexOf("quiz") === 0 && dingRef.current !== current.id) {
       dingRef.current = current.id;
       playOnce(J_REPONSE, "triangle", 0.1);
     }
-    if (playing && advFn.current) {
-      advFn.current();
+    if (playing) {
+      (async () => { const idx = acts.findIndex((a) => a.id === current.id); const nxt = acts[idx + 1]; await supabase.from("activities").update({ status: "closed", revealed: true }).eq("id", current.id); if (nxt) { await supabase.from("activities").update({ status: "open", opened_at: new Date().toISOString(), revealed: false }).eq("id", nxt.id); await supabase.from("presentations").update({ current_activity_id: nxt.id }).eq("id", presId); await showActivity(nxt.id); setMsg("Defile : question suivante."); } else { await supabase.from("presentations").update({ ended: true, defile: false }).eq("id", presId); setPlaying(false); setEndRecap(true); try { await showBoard(); await showStats(); } catch (e) {} setMsg("Defile termine : classement et stats affiches ci-dessous."); } })();
     } else {
       setRevealed(true);
       supabase.from("activities").update({ status: "closed", revealed: true }).eq("id", current.id);
       setCurrent((c) => (c ? { ...c, status: "closed", revealed: true } : c));
       setMsg("Tous les connectes ont repondu : question verrouillee.");
     }
-    setTimeout(() => { advBusy.current = false; }, 8000);
-  }, [playing, current?.id, current?.status, totalVotes, online]);
+    setTimeout(() => { advBusy.current = false; }, 2500);
+  }, [playing, current?.id, current?.status, totalVotes, online, remaining]);
 
   useEffect(() => {
     if (!playing || !presId) return;
@@ -1563,6 +1565,7 @@ const [music, setMusic] = useState(false);
       const { data: act } = await supabase.from("activities").select("status, revealed, opened_at, duration_sec").eq("id", current.id).single();
       if (!alive || !act) return;
       setCurrent((c) => (c && c.duration_sec !== act.duration_sec ? { ...c, duration_sec: act.duration_sec } : c));
+      if (String(current.kind).indexOf("quiz") === 0 || current.kind === "poll") { const { data: rs2 } = await supabase.from("responses").select("option_id, option_ids").eq("activity_id", current.id); const c2 = {}; (rs2 ?? []).forEach((r) => { if (r.option_ids?.length) r.option_ids.forEach((oid) => { c2[oid] = (c2[oid] ?? 0) + 1; }); else if (r.option_id) c2[r.option_id] = (c2[r.option_id] ?? 0) + 1; }); setCounts((c0) => { let diff = false; const nc = { ...c0 }; (current.options ?? []).forEach((o) => { const db = c2[o.id] ?? 0; if ((c0[o.id] ?? 0) !== db) { nc[o.id] = db; diff = true; } }); return diff ? nc : c0; }); }
       if (act.status === "closed" && current.status === "open") {
         setRevealed(true);
         setCurrent((c) => (c ? { ...c, status: "closed", revealed: true, opened_at: act.opened_at } : c));
@@ -1618,6 +1621,7 @@ const [music, setMusic] = useState(false);
             <p className="muted small">Rejoignez sur votre téléphone :</p>
             <p className="code">{code.slice(0, 3)} {code.slice(3)} {presTitle ? <span className="hosttitle">{presTitle}</span> : null}</p>
             <p className="muted small">{joinUrl}</p>
+            <button className="btn slim" style={{ marginTop: "6px" }} onClick={() => setShowLobby(true)}>Ecran accueil</button>
             <Qr url={joinUrl} />
           </div>
           <div className="right">
@@ -1808,6 +1812,8 @@ const [music, setMusic] = useState(false);
         )}
         {endRecap && (
           <div className="recap">
+            <div className="row gap" style={{ marginBottom: "10px" }}>{soloRank !== null ? (<button className="btn bilan" onClick={() => setPodFinal(true)}>Podium final plein ecran</button>) : null}</div>
+            <div className="row gap" style={{ marginBottom: "10px" }}>{soloRank !== null ? (<button className="btn bilan" onClick={() => setPodFinal(true)}>Podium final plein ecran</button>) : null}</div>
             {recapView === "general" && (
             <>
             <h3>Scores finaux par participant (quiz)</h3>
@@ -2168,7 +2174,28 @@ const [music, setMusic] = useState(false);
         </div>
       )}
 
-      {fsQ && (
+        {podFinal && soloRank && soloRank.length > 0 ? (
+          <div style={{ position: "fixed", top: "0", left: "0", right: "0", bottom: "0", background: "#0b1020", zIndex: "70", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "16px" }} onClick={() => setPodFinal(false)}>
+            <h2 style={{ color: "#ffffff", margin: "0", fontSize: "34px" }}>Classement final</h2>
+            <div className="podstage">
+              <PodConfetti id="podconf3" />
+              <div className="podcol">{soloRank[1] ? (<div className="podhead pods2"><span className="podmedal">&#129354;</span><p className="podteam">{soloRank[1].name}</p><p className="podpts2">{soloRank[1].correct} pts</p></div>) : null}{soloRank[1] ? <div className="podblock b2">2</div> : null}</div>
+              <div className="podcol"><div className="podhead pods1"><span className="podmedal">&#129351;</span><p className="podteam">{soloRank[0].name}</p><p className="podpts2">{soloRank[0].correct} pts</p></div><div className="podblock b1">1</div></div>
+              <div className="podcol">{soloRank[2] ? (<div className="podhead pods3"><span className="podmedal">&#129353;</span><p className="podteam">{soloRank[2].name}</p><p className="podpts2">{soloRank[2].correct} pts</p></div>) : null}{soloRank[2] ? <div className="podblock b3">3</div> : null}</div>
+            </div>
+            <p className="muted">Cliquez pour fermer</p>
+          </div>
+        ) : null}
+        {showLobby && !(current && current.status === "open") ? (
+          <div style={{ position: "fixed", top: "0", left: "0", right: "0", bottom: "0", background: "#0b1020", zIndex: "70", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "20px" }} onClick={() => setShowLobby(false)}>
+            <h2 style={{ color: "#ffffff", margin: "0", fontSize: "28px" }}>Rejoignez la seance</h2>
+            <p style={{ color: "#ffffff", fontSize: "72px", fontWeight: "800", letterSpacing: "6px", margin: "0" }}>{code.slice(0, 3)} {code.slice(3)}</p>
+            <div style={{ background: "#ffffff", padding: "14px", borderRadius: "12px", marginTop: "18px", marginBottom: "12px" }}><div style={{ zoom: "1.5" }}><Qr url={joinUrl} /></div></div>
+            <p style={{ color: "#9ca3af", fontSize: "18px", margin: "0" }}>{online} connecte(s) en direct</p>
+            <p className="muted">Cliquez pour fermer</p>
+          </div>
+        ) : null}
+        {fsQ && (
         <div className="fsq" onClick={() => setFsQ(null)}>
           <button className="btn slim" onClick={() => setFsQ(null)}>Fermer</button>
           <p className="fsq-title">Question des étudiants</p>

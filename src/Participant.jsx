@@ -6,6 +6,7 @@ const REACTIONS = ["\u{1F44D}", "\u2764\uFE0F", "\u{1F602}", "\u{1F62E}", "\u{1F
 export default function Participant({ code }) {
   const [pres, setPres] = useState(null);
   const [ended, setEnded] = useState(false);
+  const [presPaused, setPresPaused] = useState(false);
   const [score, setScore] = useState(null);
   const [activity, setActivity] = useState(null);
   const [options, setOptions] = useState([]);
@@ -119,7 +120,7 @@ export default function Participant({ code }) {
     async function load() {
       const { data: p } = await supabase
         .from("presentations")
-        .select("id, current_activity_id, ended, teams, title, allow_questions, theme")
+        .select("id, current_activity_id, ended, teams, title, allow_questions, theme, paused")
         .eq("code", code)
         .single();
       if (!alive) return;
@@ -129,6 +130,7 @@ export default function Participant({ code }) {
       }
       setPres(p);
       setEnded(!!p.ended);
+      setPresPaused(!!p.paused);
       if (actIdRef.current !== (p.current_activity_id ?? null)) {
         const naid = p.current_activity_id ?? "";
         if (localStorage.getItem("interacto_rep_" + naid) === "1") {
@@ -344,6 +346,7 @@ export default function Participant({ code }) {
   return (
     <div className={"wrap mobile theme-" + (pres?.theme || "classique")}>
       {offline && <div className="offbanner">Connexion perdue - tentative de reconnexion en cours...</div>}
+      {presPaused ? <div style={{ background: "#f59e0b", color: "#111", padding: "8px 12px", borderRadius: "8px", textAlign: "center", fontWeight: "700" }}>Pause de l animateur</div> : null}
       <p className="muted small">
         {code.slice(0, 3)} {code.slice(3)} {nickname ? "- " + nickname : ""} {team ? <span style={{ color: TCOLP[team - 1], fontWeight: 800 }}>[Equipe {team}]</span> : null}
       </p>
