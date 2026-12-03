@@ -381,7 +381,7 @@ export default function Participant({ code }) {
             <p className="expl">{activity.explanation}</p>
           )}
           {activity.status === "closed" ? (
-            <>{answered && verdict === true && (<p className="ok-msg" style={{ fontSize: "20px" }}>Bonne reponse !</p>)}{answered && verdict === false && (<p className="error" style={{ fontSize: "20px" }}>Mauvaise reponse</p>)}<p className="muted big waiting">Question verrouillee par l animateur</p></>
+            <>{answered && verdict === true && (<p className="ok-msg" style={{ fontSize: "20px" }}>Bonne reponse !</p>)}{answered && verdict === false && (<p className="error" style={{ fontSize: "20px" }}>Mauvaise reponse</p>)}<p className="muted big waiting">Question verrouillee par l animateur</p>{goodIds && (<p className="ok-msg">Bonne(s) reponse(s) : {[...options].filter((o) => goodIds.has(o.id)).map((o) => o.label).join(" | ")}</p>)}</>
           ) : activity.kind === "rating" ? (
             answered ? (
               <p className="ok-msg">Vote envoye !</p>
