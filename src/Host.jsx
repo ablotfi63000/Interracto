@@ -60,6 +60,7 @@ function HostInner({ code }) {
   const [flashD, setFlashD] = useState("");
   const [flashOK, setFlashOK] = useState(1);
   const [liveTeams, setLiveTeams] = useState(null);
+  const [cold, setCold] = useState(false);
   const [paused, setPaused] = useState(false);
   const advFn = useRef(null);
   const advBusy = useRef(false);
@@ -80,6 +81,8 @@ function HostInner({ code }) {
   const [stuQs, setStuQs] = useState([]);
   const [fsQ, setFsQ] = useState(null);
   const [allowQ, setAllowQ] = useState(true);
+  const [theme, setTheme] = useState("classique");
+  const setThm = async (v) => { const { error } = await supabase.from("presentations").update({ theme: v }).eq("id", presId); if (error) { setMsg("Erreur theme : " + error.message); return; } setTheme(v); };
   const [teleCmd, setTeleCmd] = useState(true);
   const [biblio, setBiblio] = useState(null);
   const [biblioSearch, setBiblioSearch] = useState("");
@@ -228,7 +231,7 @@ function HostInner({ code }) {
   const loadSession = useCallback(async () => {
     const { data: pres } = await supabase
       .from("presentations")
-      .select("id, current_activity_id, allow_questions, title")
+      .select("id, current_activity_id, allow_questions, title, theme, defile, paused, cold_mode")
       .eq("code", code)
       .single();
     if (!pres) {
@@ -238,13 +241,19 @@ function HostInner({ code }) {
     setPresId(pres.id);
     setPresTitle(pres.title ?? "");
     setAllowQ(pres.allow_questions !== false);
+    if (pres.theme && pres.theme !== theme) setTheme(pres.theme);
+    if (pres.cold_mode) setCold(true);
     const { data } = await supabase
       .from("activities")
       .select("*")
       .eq("presentation_id", pres.id)
       .order("position");
     setActs(data ?? []);
+    let wasRev = false;
+    if (pres.current_activity_id) { const { data: cur } = await supabase.from("activities").select("revealed").eq("id", pres.current_activity_id).single(); wasRev = !!cur?.revealed; }
     await showActivity(pres.current_activity_id);
+    if (wasRev) { await new Promise((r) => setTimeout(r, 800)); supabase.from("activities").update({ revealed: true }).eq("id", pres.current_activity_id); setRevealed(true); }
+    if (pres.defile) { setPlaying(true); setPaused(!!pres.paused); setMsg("Seance reprise."); }
   }, [code]);
 
   useEffect(() => {
@@ -405,7 +414,7 @@ function HostInner({ code }) {
     const tgt = acts[idx + dir];
     if (!tgt) { setMsg(dir < 0 ? "Premiere question du defile." : "Derniere question du defile."); return; }
     await supabase.from("activities").update({ status: "closed" }).eq("id", current.id);
-    await supabase.from("activities").update({ status: "open", opened_at: new Date().toISOString() }).eq("id", tgt.id);
+    await supabase.from("activities").update(cold ? { status: "closed" } : { status: "open", opened_at: new Date().toISOString() }).eq("id", tgt.id);
     await supabase.from("presentations").update({ current_activity_id: tgt.id }).eq("id", presId);
     setMsg("Question " + (idx + dir + 1) + " / " + acts.length);
   }
@@ -449,7 +458,7 @@ function HostInner({ code }) {
     setMsg("Defile NAS en route : il continue meme en arriere-plan.");
   }
 
-  async function focusActivity(a) {
+  async function focusActivity(a) { try { supabase.from("pres_audit").insert({ code: "FOCUS:" + Date.now() }); } catch (e) {}
     setEndRecap(false);
     await supabase.from("presentations").update({ current_activity_id: a.id }).eq("id", presId);
     await showActivity(a.id);
@@ -471,8 +480,8 @@ function HostInner({ code }) {
       multi: false,
       duration_sec: kind === "quiz" ? durn : null,
       position: acts.reduce((m, x) => Math.max(m, x.position ?? 0), 0) + 1,
-      status: "open",
-      opened_at: new Date().toISOString(),
+      status: (cold ? "closed" : "open"),
+      opened_at: (cold ? null : new Date().toISOString()),
       image_url: null,
       explanation: null,
       keywords: null,
@@ -497,6 +506,18 @@ function HostInner({ code }) {
     await loadSession();
     setMsg("Question flash posee : les eleves peuvent repondre.");
   }
+  const [rejAsk, setRejAsk] = useState(false);
+  async function rejouerTout(efface) {
+    setRejAsk(false);
+    if (acts.length === 0) { setMsg("Aucune question dans cette session."); return; }
+    const ids = acts.map((a) => a.id);
+    if (efface) { const { error } = await supabase.rpc("clear_responses", { p_code: code }); if (error) { setMsg("Erreur effacement : " + error.message); return; } }
+    const { error } = await supabase.from("activities").update(cold ? { status: "closed", revealed: false } : { status: "open", opened_at: new Date().toISOString(), revealed: false }).eq("id", acts[0].id);
+    if (error) { setMsg("Erreur ouverture : " + error.message); return; }
+    const { error: errP } = await supabase.from("presentations").update({ current_activity_id: acts[0].id, defile: false, paused: false, ended: false }).eq("id", presId);
+    if (errP) { setMsg("Erreur rejouer : " + errP.message); return; }
+    await showActivity(acts[0].id);
+  }
   async function reposer(a) {
     const { data: opts } = await supabase.from("options").select("*").eq("activity_id", a.id).order("position");
     const os = opts ?? [];
@@ -508,8 +529,8 @@ function HostInner({ code }) {
       multi: a.multi ?? false,
       duration_sec: a.duration_sec ?? null,
       position: acts.reduce((m, x) => Math.max(m, x.position ?? 0), 0) + 1,
-      status: "open",
-      opened_at: new Date().toISOString(),
+      status: (cold ? "closed" : "open"),
+      opened_at: (cold ? null : new Date().toISOString()),
       image_url: a.image_url ?? null,
       explanation: a.explanation ?? null,
       keywords: a.keywords ?? null,
@@ -586,10 +607,17 @@ function HostInner({ code }) {
     setMsg("Question reprogrammee en fin de seance.");
   }
 
+  async function toggleCold() {
+    const val = !cold;
+    setCold(val);
+    const { error } = await supabase.from("presentations").update({ cold_mode: val }).eq("id", presId);
+    if (error) { setCold(!val); setMsg("Erreur mode froid."); return; }
+    setMsg(val ? "Mode froid : questions projetees verrouillees, cliquez Ouvrir pour lancer les votes." : "Mode froid desactive.");
+  }
   async function toggleOpen(a) {
     const status = a.status === "open" ? "closed" : "open";
     const patch = { status };
-    if (status === "open" && !a.opened_at) patch.opened_at = new Date().toISOString();
+    if (status === "open") patch.opened_at = new Date().toISOString();
     await supabase.from("activities").update(patch).eq("id", a.id);
     setActs((prev) => prev.map((x) => (x.id === a.id ? { ...x, ...patch } : x)));
     if (current?.id === a.id) setCurrent((c) => ({ ...c, ...patch }));
@@ -1335,7 +1363,7 @@ function HostInner({ code }) {
 
   const remaining =
     current?.opened_at && current?.status === "open" && current.duration_sec !== 0
-      ? Math.max(0, Math.round((new Date(current.opened_at).getTime() + current.duration_sec * 1000 - now) / 1000))
+      ? Math.max(0, Math.round((new Date(current.opened_at).getTime() + (current.duration_sec || 30) * 1000 - now) / 1000))
       : null;
 
   const totalVotes =
@@ -1493,9 +1521,10 @@ const [music, setMusic] = useState(false);
     if (!playing || !presId) return;
     let alive = true;
     const poll = async () => {
-      const { data: pres } = await supabase.from("presentations").select("current_activity_id, defile, paused, ended").eq("id", presId).single();
+      const { data: pres } = await supabase.from("presentations").select("current_activity_id, defile, paused, ended, cold_mode").eq("id", presId).single();
       if (!alive || !pres) return;
       if (pres.paused !== undefined) setPaused((pv) => (pv === !!pres.paused ? pv : !!pres.paused));
+      if (pres.cold_mode !== undefined) setCold((cv) => (cv === !!pres.cold_mode ? cv : !!pres.cold_mode));
       if (!pres.defile) {
         if (pres.ended && acts.length && !endRecap) {
           const last = acts[acts.length - 1];
@@ -1554,9 +1583,10 @@ const [music, setMusic] = useState(false);
     if (!presId || playing) return;
     let alive = true;
     const beat = async () => {
-      const { data: pres } = await supabase.from("presentations").select("current_activity_id, defile, paused, ended").eq("id", presId).single();
+      const { data: pres } = await supabase.from("presentations").select("current_activity_id, defile, paused, ended, cold_mode").eq("id", presId).single();
       if (!alive || !pres) return;
       if (pres.paused !== undefined) setPaused((pv) => (pv === !!pres.paused ? pv : !!pres.paused));
+      if (pres.cold_mode !== undefined) setCold((cv) => (cv === !!pres.cold_mode ? cv : !!pres.cold_mode));
       if (pres.current_activity_id && current?.id !== pres.current_activity_id) {
         setEndRecap(false);
         await showActivity(pres.current_activity_id);
@@ -1576,7 +1606,7 @@ const [music, setMusic] = useState(false);
   }, [presId, playing, current?.id]);
 
   return (
-    <div className="wrap hostwrap">
+    <div className={"wrap hostwrap theme-" + (theme || "classique")}>
       {offline && <div className="offbanner">Connexion perdue - tentative de reconnexion en cours...</div>}
       <div className="card">
         <div className="row spread wrap">
@@ -2039,15 +2069,18 @@ const [music, setMusic] = useState(false);
 
       {current && (
         <div className="row gap wrap ctrlbar">
+          {acts.length > 0 && (<div className="row gap" style={{ alignItems: "center", gap: 8, flex: 1 }}><span className="muted small" style={{ whiteSpace: "nowrap" }}>Question {acts.findIndex((a) => a.id === current.id) + 1} / {acts.length}</span><div style={{ flex: 1, height: 6, background: "#334155", borderRadius: 3 }}><div style={{ width: Math.round(((acts.findIndex((a) => a.id === current.id) + 1) / acts.length) * 100) + "%", height: 6, background: "#22c55e", borderRadius: 3 }} /></div></div>)}
           <button className="btn slim" onClick={() => setTeleCmd(!teleCmd)}>{teleCmd ? "Cacher" : "Commandes"}</button>
           {teleCmd && (
             <>
           <div className="grp grp-q">
             <span className="grp-t">Question</span>
+            <button className={"btn slim" + (cold ? " lit" : "")} onClick={() => toggleCold()}>Froid</button>
             <button className="btn warm" onClick={() => toggleOpen(current)}>
               {current.status === "open" ? "Verrouiller" : "Ouvrir"}
             </button>
             <button className="btn slim" onClick={() => reposer(current)}>Reposer</button>
+            {rejAsk ? (<><button className="btn slim good" onClick={() => rejouerTout(true)}>Tout effacer</button><button className="btn slim primary" onClick={() => rejouerTout(false)}>Garder les reponses</button><button className="btn slim" onClick={() => setRejAsk(false)}>Annuler</button></>) : (<button className="btn slim" onClick={() => setRejAsk(true)}>Rejouer tout</button>)}
             {(current.kind === "quiz" || current.kind === "rating") && current.status === "open" && (
               <>
                 <button className="btn slim" onClick={() => addTime(15)}>+15s</button>
@@ -2093,6 +2126,7 @@ const [music, setMusic] = useState(false);
           <div className="grp grp-a">
             <span className="grp-t">Ambiance</span>
             <button className="btn amb" onClick={toggleMusic}>{music ? "Stop musique" : "Musique"}</button>
+            {["Classique", "Spécial", "Pastel", "Neon", "Clair"].map((t) => { const v = t === `Spécial` ? `kahoot` : t.toLowerCase(); return (<button key={t} className={"btn slim" + (theme === v ? " lit" : "")} onClick={() => setThm(v)}>{t}</button>); })}
             <button className="btn slim amb" onClick={() => playOnce(J_DEBUT, "triangle", 0.12)}>Debut</button>
             <button className="btn slim amb" onClick={() => playOnce(J_REFLEXION, "sine", 0.14)}>Reflexion</button>
             <button className="btn slim amb" onClick={() => playOnce(J_REPONSE, "triangle", 0.12)}>Reponse</button>

@@ -119,7 +119,7 @@ export default function Participant({ code }) {
     async function load() {
       const { data: p } = await supabase
         .from("presentations")
-        .select("id, current_activity_id, ended, teams, title, allow_questions")
+        .select("id, current_activity_id, ended, teams, title, allow_questions, theme")
         .eq("code", code)
         .single();
       if (!alive) return;
@@ -130,7 +130,12 @@ export default function Participant({ code }) {
       setPres(p);
       setEnded(!!p.ended);
       if (actIdRef.current !== (p.current_activity_id ?? null)) {
-        setAnswered(localStorage.getItem("interacto_rep_" + (p.current_activity_id ?? "")) === "1");
+        const naid = p.current_activity_id ?? "";
+        if (localStorage.getItem("interacto_rep_" + naid) === "1") {
+          setAnswered(true);
+          const { data: rrs } = await supabase.from("responses").select("id").eq("participant_key", participantKey).eq("activity_id", naid).limit(1);
+          if (!rrs || !rrs.length) { localStorage.removeItem("interacto_rep_" + naid); setAnswered(false); setPicked([]); }
+        } else { setAnswered(false); }
         setWords([]);
         setPicked([]);
         setWord("");
@@ -210,7 +215,7 @@ export default function Participant({ code }) {
       : null;
   const locked = !activity || activity.status === "closed" || (activity.duration_sec !== 0 && remaining === 0);
 
-  const vote = async (option) => {
+  const vote = async (option) => { setPicked([option.id]);
     if (answered || locked) return;
     const { error: err } = await supabase.from("responses").upsert(
             { activity_id: activity.id, option_id: option.id, participant_key: participantKey, nickname: nickname || null, team: team },
@@ -238,6 +243,8 @@ export default function Participant({ code }) {
     }
   }, [activity?.kind, options, shuffled.length]);
 
+  const [prog, setProg] = useState(null); useEffect(() => { if (!pres?.id || !activity?.id) return; let alive = true; (async () => { const { data: as } = await supabase.from("activities").select("id").eq("presentation_id", pres.id).order("position"); if (!alive || !as) return; const i = as.findIndex((a) => a.id === activity.id); if (alive) setProg({ i: i + 1, n: as.length }); })(); return () => { alive = false; }; }, [pres?.id, activity?.id]);
+  const [verdict, setVerdict] = useState(null); useEffect(() => { if (!answered || activity?.kind !== "quiz") { setVerdict(null); return; } const check = async () => { const { data: a } = await supabase.from("activities").select("multi, correct_id, status, revealed").eq("id", activity.id).single(); if (!a || a.status !== "closed" || !a.revealed) { return; } const { data: os } = await supabase.from("options").select("id, is_correct").eq("activity_id", activity.id); const cs = new Set((os ?? []).filter((o) => o.is_correct).map((o) => o.id)); const { data: rrs } = await supabase.from("responses").select("option_id, option_ids").eq("participant_key", participantKey).eq("activity_id", activity.id).limit(1); const rr = (rrs ?? [])[0]; const mine = picked.length ? picked : (rr ? (rr.option_ids ?? (rr.option_id ? [rr.option_id] : [])) : []); const ok = a.multi ? (mine.length === cs.size && mine.every((x) => cs.has(x))) : (mine.length === 1 && (cs.has(mine[0]) || mine[0] === a.correct_id)); setVerdict(ok); }; setVerdict(null); check(); const t = setInterval(check, 2000); return () => clearInterval(t); }, [answered, activity?.id, activity?.kind]);
   const [corrOn, setCorrOn] = useState(false); useEffect(() => { if (!answered || activity?.kind !== "rank") return; const check = async () => { const { data: a } = await supabase.from("activities").select("revealed").eq("id", activity.id).single(); setCorrOn(!!a?.revealed); }; check(); const t = setInterval(check, 2000); return () => clearInterval(t); }, [answered, activity?.id, activity?.kind]); const sendMulti = async () => {
     if (!picked.length || answered || locked) return;
     const { error: err } = await supabase.from("responses").upsert(
@@ -332,7 +339,7 @@ export default function Participant({ code }) {
   }
 
   return (
-    <div className="wrap mobile">
+    <div className={"wrap mobile theme-" + (pres?.theme || "classique")}>
       {offline && <div className="offbanner">Connexion perdue - tentative de reconnexion en cours...</div>}
       <p className="muted small">
         {code.slice(0, 3)} {code.slice(3)} {nickname ? "- " + nickname : ""} {team ? <span style={{ color: TCOLP[team - 1], fontWeight: 800 }}>[Equipe {team}]</span> : null}
@@ -356,6 +363,7 @@ export default function Participant({ code }) {
         </div>
       )}
 
+      {prog && prog.n > 0 && (<p className="muted small">Question {prog.i} / {prog.n}</p>)}
       {activity && !ended && (
         <>
           {activity.category && (
@@ -371,7 +379,7 @@ export default function Participant({ code }) {
             <p className="expl">{activity.explanation}</p>
           )}
           {activity.status === "closed" ? (
-            <p className="muted big">Réponses verrouillées</p>
+            <>{answered && verdict === true && (<p className="ok-msg" style={{ fontSize: "20px" }}>Bonne reponse !</p>)}{answered && verdict === false && (<p className="error" style={{ fontSize: "20px" }}>Mauvaise reponse</p>)}<p className="muted big">Réponses verrouillées</p></>
           ) : activity.kind === "rating" ? (
             answered ? (
               <p className="ok-msg">Vote envoye !</p>
