@@ -1812,8 +1812,8 @@ const [music, setMusic] = useState(false);
         )}
         {endRecap && (
           <div className="recap">
-            <div className="row gap" style={{ marginBottom: "10px" }}>{soloRank !== null ? (<button className="btn bilan" onClick={() => setPodFinal(true)}>Podium final plein ecran</button>) : null}</div>
-            <div className="row gap" style={{ marginBottom: "10px" }}>{soloRank !== null ? (<button className="btn bilan" onClick={() => setPodFinal(true)}>Podium final plein ecran</button>) : null}</div>
+            <div className="row gap" style={{ marginBottom: "10px" }}>{soloRank !== null ? (<button className="btn bilan" onClick={() => setPodFinal(true)}>Podium final plein ecran</button>) : null}{soloRank !== null ? (<button className="btn slim" onClick={() => { const lines = ["Pseudo;Score;Rang"]; soloRank.forEach((p, i) => lines.push(p.name + ";" + p.correct + ";" + (i + 1))); const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "notes-" + code + ".csv"; a.click(); URL.revokeObjectURL(a.href); }}>Export CSV</button>) : null}</div>
+            <div className="row gap" style={{ marginBottom: "10px" }}>{soloRank !== null ? (<button className="btn bilan" onClick={() => setPodFinal(true)}>Podium final plein ecran</button>) : null}{soloRank !== null ? (<button className="btn slim" onClick={() => { const lines = ["Pseudo;Score;Rang"]; soloRank.forEach((p, i) => lines.push(p.name + ";" + p.correct + ";" + (i + 1))); const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "notes-" + code + ".csv"; a.click(); URL.revokeObjectURL(a.href); }}>Export CSV</button>) : null}</div>
             {recapView === "general" && (
             <>
             <h3>Scores finaux par participant (quiz)</h3>
