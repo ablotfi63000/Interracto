@@ -177,6 +177,10 @@ function HostInner({ code }) {
   }, [liveTeams === null, computeLiveTeams]);
 
   const toggleLiveTeams = () => setLiveTeams((lt) => (lt === null ? [] : null));
+  const [soloRank, setSoloRank] = useState(null);
+  const computeLiveSolo = useCallback(async () => { const quizzes = acts.filter((a) => a.kind === "quiz" && a.status === "closed"); if (!quizzes.length) { setSoloRank((lt) => (lt === null ? null : [])); return; } const ids = quizzes.map((a) => a.id); const { data: allOpts } = await supabase.from("options").select("*").in("activity_id", ids); const { data: resps } = await supabase.from("responses").select("*").in("activity_id", ids); const actById = new Map(quizzes.map((a) => [a.id, a])); const seen = new Set(); const tm = new Map(); (resps ?? []).forEach((r) => { const a = actById.get(r.activity_id); if (!a) return; const key = mergeKey(r) + "|" + r.activity_id; if (seen.has(key)) return; seen.add(key); const mk = mergeKey(r); const p = tm.get(mk) || { name: r.nickname || mk || "Anonyme", correct: 0, nb: 0 }; let ok = false; if (a.multi) { const cs = new Set((allOpts ?? []).filter((o) => o.activity_id === a.id && o.is_correct).map((o) => o.id)); ok = r.option_ids?.length === cs.size && r.option_ids.every((x) => cs.has(x)); } else { ok = r.option_id === a.correct_id; } if (ok) p.correct++; p.nb++; tm.set(mk, p); }); setSoloRank([...tm.values()].map((p) => ({ ...p, pct: p.nb ? Math.round((100 * p.correct) / p.nb) : 0 })).sort((x, y) => y.correct - x.correct || y.pct - x.pct).slice(0, 12)); }, [acts]);
+  useEffect(() => { if (soloRank === null) return; computeLiveSolo(); const t = setInterval(computeLiveSolo, 5000); return () => clearInterval(t); }, [soloRank === null, computeLiveSolo]);
+  const toggleSoloRank = () => setSoloRank((lt) => (lt === null ? [] : null));
 
   async function showActivity(activityId) {
     if (!activityId) {
@@ -1644,6 +1648,7 @@ const [music, setMusic] = useState(false);
       <div className={"card screen" + (screenLight ? " screenlight" : "") + (fsOn ? " fs" : "")} onDoubleClick={() => setFsOn((v) => !v)}>
           <button className="btn slim" style={{ position: "absolute", top: "8px", left: "14px", zIndex: 5 }} onClick={() => { const v = !screenLight; setScreenLight(v); localStorage.setItem("interacto_screenlight", v ? "light" : "dark"); }}>{screenLight ? "Fond sombre" : "Fond clair"}</button>
           <div className="credit">Conçu par Dr A. BELHAKEM · <span className="muted small">ver T20net</span></div>
+        {soloRank !== null && (<div className="podwrap"><p className="podtitle">Classement participants</p>{soloRank.length > 0 ? (<div className="podstage">{/* PODSOLO */}<PodConfetti id="podconf2" /><div className="podcol">{soloRank[1] && (<div className="podhead pods2"><span className="podmedal">&#129354;</span><p className="podteam">{soloRank[1].name}</p><p className="podpts2">{soloRank[1].correct} pts</p></div>)}{soloRank[1] && <div className="podblock b2">2</div>}</div><div className="podcol"><div className="podhead pods1"><span className="podmedal">&#129351;</span><p className="podteam">{soloRank[0].name}</p><p className="podpts2">{soloRank[0].correct} pts</p></div><div className="podblock b1">1</div></div><div className="podcol">{soloRank[2] && (<div className="podhead pods3"><span className="podmedal">&#129353;</span><p className="podteam">{soloRank[2].name}</p><p className="podpts2">{soloRank[2].correct} pts</p></div>)}{soloRank[2] && <div className="podblock b3">3</div>}</div></div>) : null}{soloRank.length > 0 ? soloRank.map((p, i) => (<div key={i} className="podrow"><span className="podrank">{i === 0 ? "1er" : i + 1}</span><span className="podname">{p.name}</span><div className="bar-track podtrack"><div className="bar-fill" style={{ width: Math.round((p.correct / Math.max(1, soloRank[0].correct)) * 100) + "%", background: TCOL[i % TCOL.length] }}></div></div><b className="podpts">{p.correct} pts</b></div>)) : <p className="muted">En attente : verrouillez un quiz pour voir les scores.</p>}</div>)}
         {liveTeams !== null && (
           <div className="podium">
             <p className="podtitle">Concours par equipes</p>
@@ -1710,6 +1715,7 @@ const [music, setMusic] = useState(false);
             {current && acts.length > 1 && (<div style={{ width: "60%", margin: "0 auto 8px" }}><p className="muted small">Question {acts.findIndex((a) => a.id === current.id) + 1} / {acts.length}</p><div className="bar-track"><div className="bar-fill" style={{ width: Math.round(((acts.findIndex((a) => a.id === current.id) + 1) / acts.length) * 100) + "%" }}></div></div></div>)}
             {playing && paused && <p className="pauseribbon">Pause</p>}
             {playing && (<button className="btn slim" style={{ margin: "6px auto" }} onClick={togglePause}>{paused ? "Reprendre le defile" : "Pause generale"}</button>)}
+            {current.status === "open" && (<p className="muted small">{totalVotes} reponse(s) recue(s) - {online} en ligne</p>)}
             {remaining !== null && current.status === "open" && !paused && (
               <p className={"bigtimer" + (remaining <= 5 ? " hot" : "")}>{remaining}s</p>
             )}
@@ -2138,6 +2144,7 @@ const [music, setMusic] = useState(false);
             <button className="btn bilan" onClick={showBoard}>Classement</button>
             <button className="btn bilan" onClick={showStats}>Stats étudiants</button>
             <button className="btn bilan" onClick={demoRecap}>Demo</button>
+            <button className="btn bilan" onClick={toggleSoloRank}>{soloRank === null ? "Classement participants" : "Masquer classement"}</button>
             <button className="btn bilan" onClick={toggleLiveTeams}>{liveTeams === null ? "Concours equipes" : "Masquer concours"}</button>
             <button className="btn bilan" onClick={exportCSV}>Export CSV</button>
             <button className="btn bilan" onClick={exportPDF}>Rapport PDF</button>
@@ -2444,9 +2451,9 @@ const [music, setMusic] = useState(false);
 }
 
 
-function PodConfetti() { /* PODCONF126 */
+function PodConfetti({ id }) { /* PODCONF126 */
   useEffect(() => {
-    const cv = document.getElementById("podconf");
+    const cv = document.getElementById(id || "podconf");
     if (!cv) return;
     const ctx = cv.getContext("2d");
     cv.width = cv.clientWidth || 600;
@@ -2466,5 +2473,5 @@ function PodConfetti() { /* PODCONF126 */
     const t = setTimeout(() => { raf = requestAnimationFrame(tick); }, 2100);
     return () => { stop = true; cancelAnimationFrame(raf); clearTimeout(t); };
   }, []);
-  return <canvas id="podconf" className="podconf"></canvas>;
+  return <canvas id={id || "podconf"} className="podconf"></canvas>;
 }
