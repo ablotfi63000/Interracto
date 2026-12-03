@@ -245,6 +245,7 @@ export default function Participant({ code }) {
 
   const [prog, setProg] = useState(null); useEffect(() => { if (!pres?.id || !activity?.id) return; let alive = true; (async () => { const { data: as } = await supabase.from("activities").select("id").eq("presentation_id", pres.id).order("position"); if (!alive || !as) return; const i = as.findIndex((a) => a.id === activity.id); if (alive) setProg({ i: i + 1, n: as.length }); })(); return () => { alive = false; }; }, [pres?.id, activity?.id]);
   const [verdict, setVerdict] = useState(null); useEffect(() => { if (!answered || activity?.kind !== "quiz") { setVerdict(null); return; } const check = async () => { const { data: a } = await supabase.from("activities").select("multi, correct_id, status, revealed").eq("id", activity.id).single(); if (!a || a.status !== "closed" || !a.revealed) { return; } const { data: os } = await supabase.from("options").select("id, is_correct").eq("activity_id", activity.id); const cs = new Set((os ?? []).filter((o) => o.is_correct).map((o) => o.id)); const { data: rrs } = await supabase.from("responses").select("option_id, option_ids").eq("participant_key", participantKey).eq("activity_id", activity.id).limit(1); const rr = (rrs ?? [])[0]; const mine = picked.length ? picked : (rr ? (rr.option_ids ?? (rr.option_id ? [rr.option_id] : [])) : []); const ok = a.multi ? (mine.length === cs.size && mine.every((x) => cs.has(x))) : (mine.length === 1 && (cs.has(mine[0]) || mine[0] === a.correct_id)); setVerdict(ok); }; setVerdict(null); check(); const t = setInterval(check, 2000); return () => clearInterval(t); }, [answered, activity?.id, activity?.kind]);
+  const [goodIds, setGoodIds] = useState(null); useEffect(() => { if (activity?.kind !== "quiz") { setGoodIds(null); return; } const check = async () => { const { data: a } = await supabase.from("activities").select("multi, correct_id, status, revealed").eq("id", activity.id).single(); if (!a || a.status !== "closed" || !a.revealed) { setGoodIds(null); return; } const { data: os } = await supabase.from("options").select("id, is_correct").eq("activity_id", activity.id); const cs = new Set((os ?? []).filter((o) => o.is_correct).map((o) => o.id)); if (!a.multi && a.correct_id) cs.add(a.correct_id); setGoodIds(cs); }; check(); const t = setInterval(check, 2000); return () => clearInterval(t); }, [activity?.id, activity?.kind, activity?.status]);
   const [corrOn, setCorrOn] = useState(false); useEffect(() => { if (!answered || activity?.kind !== "rank") return; const check = async () => { const { data: a } = await supabase.from("activities").select("revealed").eq("id", activity.id).single(); setCorrOn(!!a?.revealed); }; check(); const t = setInterval(check, 2000); return () => clearInterval(t); }, [answered, activity?.id, activity?.kind]); const sendMulti = async () => {
     if (!picked.length || answered || locked) return;
     const { error: err } = await supabase.from("responses").upsert(
@@ -294,6 +295,7 @@ export default function Participant({ code }) {
         <div className="card narrow">
           <h1>Rejoindre</h1>
           <p className="muted small">Session {code}</p>
+          <p className="ver">1.2 T20net</p>
           {nickname && (
             <p className="muted small">Ravi de vous revoir, <b>{nickname}</b> ! {/* REVOIR123 */}
               <span style={{ textDecoration: "underline", cursor: "pointer", marginLeft: "6px" }} onClick={() => { localStorage.removeItem("interacto_name"); setNickname(""); }}>changer de pseudo</span>
@@ -379,7 +381,7 @@ export default function Participant({ code }) {
             <p className="expl">{activity.explanation}</p>
           )}
           {activity.status === "closed" ? (
-            <>{answered && verdict === true && (<p className="ok-msg" style={{ fontSize: "20px" }}>Bonne reponse !</p>)}{answered && verdict === false && (<p className="error" style={{ fontSize: "20px" }}>Mauvaise reponse</p>)}<p className="muted big">Réponses verrouillées</p></>
+            <>{answered && verdict === true && (<p className="ok-msg" style={{ fontSize: "20px" }}>Bonne reponse !</p>)}{answered && verdict === false && (<p className="error" style={{ fontSize: "20px" }}>Mauvaise reponse</p>)}<p className="muted big waiting">Question verrouillee par l animateur</p></>
           ) : activity.kind === "rating" ? (
             answered ? (
               <p className="ok-msg">Vote envoye !</p>
@@ -445,7 +447,7 @@ export default function Participant({ code }) {
                   {(shuffled.length ? shuffled : options).map((o) => (
                     <button
                       key={o.id}
-                      className={"option" + (picked.includes(o.id) ? " picked" : "")}
+                      className={"option" + (picked.includes(o.id) ? " picked" : "")} style={goodIds && goodIds.has(o.id) ? { borderColor: "#22c55e", background: "rgba(34,197,94,0.15)", fontWeight: 800 } : undefined}
                       disabled={locked}
                       onClick={() => togglePick(o)}
                     >
@@ -465,11 +467,11 @@ export default function Participant({ code }) {
                   {/* SHUF119 */}{(shuffled.length ? shuffled : options).map((o, i) => (
                     <button
                       key={o.id}
-                      className={"option" + (picked.includes(o.id) ? " picked" : "")}
+                      className={"option" + (picked.includes(o.id) ? " picked" : "")} style={goodIds && goodIds.has(o.id) ? { borderColor: "#22c55e", background: "rgba(34,197,94,0.15)", fontWeight: 800 } : undefined}
                       disabled={locked}
                       onClick={() => togglePick(o)}
                     >
-                      {String.fromCharCode(65 + i)}. {o.label}
+                      {String.fromCharCode(65 + i)}. {o.label}{goodIds && goodIds.has(o.id) ? " - BONNE REPONSE" : ""}
                     </button>
                   ))}
                   <button
@@ -484,11 +486,11 @@ export default function Participant({ code }) {
                 (shuffled.length ? shuffled : options).map((o, i) => (
                   <button
                     key={o.id}
-                    className="option"
+                    className="option" style={goodIds && goodIds.has(o.id) ? { borderColor: "#22c55e", background: "rgba(34,197,94,0.15)", fontWeight: 800 } : undefined}
                     disabled={locked}
                     onClick={() => vote(o)}
                   >
-                    {String.fromCharCode(65 + i)}. {o.label}
+                    {String.fromCharCode(65 + i)}. {o.label}{goodIds && goodIds.has(o.id) ? " - BONNE REPONSE" : ""}
                   </button>
                 ))
               )}

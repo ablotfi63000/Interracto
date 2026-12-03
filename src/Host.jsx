@@ -458,7 +458,7 @@ function HostInner({ code }) {
     setMsg("Defile NAS en route : il continue meme en arriere-plan.");
   }
 
-  async function focusActivity(a) { try { supabase.from("pres_audit").insert({ code: "FOCUS:" + Date.now() }); } catch (e) {}
+  async function focusActivity(a) {
     setEndRecap(false);
     await supabase.from("presentations").update({ current_activity_id: a.id }).eq("id", presId);
     await showActivity(a.id);
@@ -1643,7 +1643,7 @@ const [music, setMusic] = useState(false);
 
       <div className={"card screen" + (screenLight ? " screenlight" : "") + (fsOn ? " fs" : "")} onDoubleClick={() => setFsOn((v) => !v)}>
           <button className="btn slim" style={{ position: "absolute", top: "8px", left: "14px", zIndex: 5 }} onClick={() => { const v = !screenLight; setScreenLight(v); localStorage.setItem("interacto_screenlight", v ? "light" : "dark"); }}>{screenLight ? "Fond sombre" : "Fond clair"}</button>
-          <div className="credit">Conçu par Dr A. BELHAKEM · <span className="muted small">ver T19col</span></div>
+          <div className="credit">Conçu par Dr A. BELHAKEM · <span className="muted small">ver T20net</span></div>
         {liveTeams !== null && (
           <div className="podium">
             <p className="podtitle">Concours par equipes</p>
@@ -1707,7 +1707,9 @@ const [music, setMusic] = useState(false);
               </div>
             )}
 
+            {current && acts.length > 1 && (<div style={{ width: "60%", margin: "0 auto 8px" }}><p className="muted small">Question {acts.findIndex((a) => a.id === current.id) + 1} / {acts.length}</p><div className="bar-track"><div className="bar-fill" style={{ width: Math.round(((acts.findIndex((a) => a.id === current.id) + 1) / acts.length) * 100) + "%" }}></div></div></div>)}
             {playing && paused && <p className="pauseribbon">Pause</p>}
+            {playing && (<button className="btn slim" style={{ margin: "6px auto" }} onClick={togglePause}>{paused ? "Reprendre le defile" : "Pause generale"}</button>)}
             {remaining !== null && current.status === "open" && !paused && (
               <p className={"bigtimer" + (remaining <= 5 ? " hot" : "")}>{remaining}s</p>
             )}

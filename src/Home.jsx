@@ -26,7 +26,7 @@ export default function Home() {
   useEffect(() => {
     supabase
       .from("presentations")
-      .select("code, created_at, title")
+      .select("code, created_at, title, ended")
       .order("created_at", { ascending: false })
       .limit(12)
       .then(({ data, error }) => {
@@ -34,6 +34,7 @@ export default function Home() {
       });
   }, []);
 
+  useEffect(() => { supabase.from("presentations").update({ ended: true }).eq("ended", false).lt("created_at", new Date(Date.now() - 7 * 86400000).toISOString()).then(() => {}); }, []); // T20NET purge
   const createSession = async () => {
     setBusy(true);
     setError("");
@@ -112,7 +113,7 @@ export default function Home() {
     <div className="wrap center">
       <div className="card narrow">
         <div className="row spread" style={{ alignItems: "center" }}>
-          <h1>Interacto <span className="ver">1.1</span> <span className="byline">By Dr A. BELHAKEM</span></h1>
+          <h1>Interacto <span className="ver">1.2 T20net</span> <span className="byline">By Dr A. BELHAKEM</span></h1>
           <button
             className="btn slim"
             onClick={() => { const v = !light; setLight(v); localStorage.setItem("interacto_theme", v ? "light" : "dark"); }}
@@ -178,6 +179,7 @@ export default function Home() {
                             <div className="row">
                 <button className="btn slim" onClick={() => goTo("host", s.code)}>Présentateur</button>
                 <button className="btn slim" onClick={() => goTo("j", s.code)}>Rejoindre</button>
+                <button className="btn slim" onClick={() => { window.location.hash = "#/host/" + s.code; }}>Ouvrir</button>
                 <button className="btn slim" onClick={() => duplicateSession(s.code)} disabled={busy}>Dupliquer</button>
                 <button className="btn slim" onClick={() => removeSession(s.code)}>Supprimer</button>
               </div>
