@@ -90,6 +90,8 @@ function HostInner({ code }) {
   const [biblioSearch, setBiblioSearch] = useState("");
   const [biblioSel, setBiblioSel] = useState(new Set());
   const [biblioScope, setBiblioScope] = useState("all");
+  const [biblioDif, setBiblioDif] = useState(0);
+  const [biblioOrder, setBiblioOrder] = useState("ordre");
   const [meEmail, setMeEmail] = useState(null);
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setMeEmail(data.session?.user?.email ?? null); });
@@ -797,9 +799,15 @@ function HostInner({ code }) {
   }
 
   async function loadBiblio() {
-    const { data, error } = await supabase.from("biblio").select("*").order("created_at", { ascending: false });
-    if (error) { setMsg("Bibliotheque : " + error.message + " (table creee ? SQL applique ?)"); return; }
-    setBiblio(data ?? []);
+    let all = [], from = 0;
+    while (true) {
+      const { data, error } = await supabase.from("biblio").select("*").order("created_at", { ascending: false }).range(from, from + 999);
+      if (error) { setMsg("Bibliotheque : " + error.message + " (table creee ? SQL applique ?)"); return; }
+      all = all.concat(data ?? []);
+      if (!data || data.length < 1000) break;
+      from += 1000;
+    }
+    setBiblio(all);
   }
 
   async function saveBiblio() {
@@ -882,6 +890,56 @@ function HostInner({ code }) {
     loadBiblio();
   }
 
+  async function insertBiblioSel() {
+    const items = biblio.filter((f) =>
+      (biblioScope === "all" || (f.owner_email ?? "") === (meEmail ?? "")) &&
+      (!biblioSearch.trim() ||
+      f.question.toLowerCase().includes(biblioSearch.toLowerCase()) ||
+      (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase())) &&
+      (!biblioDif || (f.difficulty ?? 2) === biblioDif) &&
+      biblioSel.has(f.id)
+    );
+    if (!items.length) { setMsg("Aucune question selectionnee."); return; }
+    let list = [...items];
+    if (biblioOrder === "aleatoire") {
+      for (let i = list.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [list[i], list[j]] = [list[j], list[i]];
+      }
+    }
+    let ok = 0;
+    for (let idx = 0; idx < list.length; idx++) {
+      const f = list[idx];
+      const { data: act } = await supabase.from("activities").insert({
+        presentation_id: presId,
+        kind: f.kind,
+        question: f.question,
+        category: f.category ?? null,
+        image_url: f.image_url ?? null,
+        explanation: f.explanation ?? null,
+        keywords: f.keywords ?? null,
+        multi: f.multi ?? false,
+        duration_sec: f.duration_sec,
+        position: acts.length + idx,
+        status: "closed",
+      }).select().single();
+      if (!act) continue;
+      if (f.options?.length) {
+        const { data: opts } = await supabase.from("options").insert(
+          f.options.map((o, i) => ({ activity_id: act.id, label: o.label, position: i, is_correct: !!o.correct }))
+        ).select();
+        if (f.kind === "quiz" && !f.multi && opts) {
+          const ci = f.options.findIndex((o) => o.correct);
+          if (ci >= 0 && opts[ci]) await supabase.from("activities").update({ correct_id: opts[ci].id }).eq("id", act.id);
+        }
+      }
+      ok++;
+    }
+    await loadSession();
+    setBiblioSel(new Set());
+    setMsg(ok + " question(s) inseree(s) depuis la bibliotheque (" + (biblioOrder === "aleatoire" ? "ordre aleatoire" : "ordre coche") + ").");
+  }
+
   async function delBiblioSel() {
     const ids = [...biblioSel];
     if (!ids.length) return;
@@ -894,8 +952,14 @@ function HostInner({ code }) {
   }
 
   async function exportBiblio() {
-    const { data, error } = await supabase.from("biblio").select("*").order("created_at");
-    if (error) { setMsg("Export impossible : " + error.message); return; }
+    let data = [], from2 = 0;
+    while (true) {
+      const r = await supabase.from("biblio").select("*").order("created_at").range(from2, from2 + 999);
+      if (r.error) { setMsg("Export impossible : " + r.error.message); return; }
+      data = data.concat(r.data ?? []);
+      if (!r.data || r.data.length < 1000) break;
+      from2 += 1000;
+    }
     if (!data?.length) { setMsg("Bibliotheque vide : rien a exporter."); return; }
     const blob = new Blob([JSON.stringify({ biblio: data }, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
@@ -919,7 +983,13 @@ function HostInner({ code }) {
       setMsg("Fichier illisible : attend un export JSON de bibliotheque.");
       return;
     }
-    const { data: existing } = await supabase.from("biblio").select("kind, question");
+    let existing = [], from3 = 0;
+    while (true) {
+      const r = await supabase.from("biblio").select("kind, question").order("created_at").range(from3, from3 + 999);
+      existing = existing.concat(r.data ?? []);
+      if (!r.data || r.data.length < 1000) break;
+      from3 += 1000;
+    }
     const seen = new Set((existing ?? []).map((r) => r.kind + "||" + norm(r.question)));
     let added = 0;
     let skipped = 0;
@@ -2267,6 +2337,7 @@ const [music, setMusic] = useState(false);
 
       <div className="card">
         <h3>Bibliotheque de questions</h3>
+        {biblio && <p className="muted small">{biblio.length} questions en banque</p>}
         <div className="row gap">
           <button className="btn slim" onClick={exportBiblio}>Exporter en fichier</button>
           <label className="btn slim">Importer un fichier
@@ -2279,6 +2350,9 @@ const [music, setMusic] = useState(false);
           <button className="btn" onClick={loadBiblio}>Ouvrir ma bibliotheque</button>
         ) : (
           <>
+            <div className="row gap">
+              <button className="btn slim" onClick={() => { setBiblio(null); setBiblioSel(new Set()); setBiblioSearch(""); setBiblioDif(0); setBiblioScope("all"); }}>Fermer la bibliotheque</button>
+            </div>
             <input
               className="input"
               placeholder="Rechercher (question ou categorie)..."
@@ -2293,6 +2367,12 @@ const [music, setMusic] = useState(false);
                 ))}
               </div>
             )}
+            <div className="row gap wrap">
+              <button className={"btn slim" + (!biblioDif ? " good" : "")} onClick={() => setBiblioDif(0)}>Toutes difficultes</button>
+              <button className={"btn slim" + (biblioDif === 1 ? " good" : "")} onClick={() => setBiblioDif(1)}>Facile</button>
+              <button className={"btn slim" + (biblioDif === 2 ? " good" : "")} onClick={() => setBiblioDif(2)}>Moyen</button>
+              <button className={"btn slim" + (biblioDif === 3 ? " good" : "")} onClick={() => setBiblioDif(3)}>Difficile</button>
+            </div>
             <div className="row gap">
               <button
                 className="btn slim"
@@ -2300,15 +2380,69 @@ const [music, setMusic] = useState(false);
                   (biblioScope === "all" || (f.owner_email ?? "") === (meEmail ?? "")) &&
                   (!biblioSearch.trim() ||
                   f.question.toLowerCase().includes(biblioSearch.toLowerCase()) ||
-                  (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase()))
+                  (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase())) &&
+                  (!biblioDif || (f.difficulty ?? 2) === biblioDif)
                 ).map((f) => f.id)))}
               >
                 Tout selectionner
+              </button>
+              <button
+                className="btn slim"
+                onClick={() => {
+                  const pool = biblio.filter((f) =>
+                    (biblioScope === "all" || (f.owner_email ?? "") === (meEmail ?? "")) &&
+                    (!biblioSearch.trim() ||
+                    f.question.toLowerCase().includes(biblioSearch.toLowerCase()) ||
+                    (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase())) &&
+                    (!biblioDif || (f.difficulty ?? 2) === biblioDif)
+                  ).map((f) => f.id);
+                  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+                  setBiblioSel(new Set(pool.slice(0, 10)));
+                }}
+              >
+                10 au hasard
+              </button>
+              <button
+                className="btn slim"
+                onClick={() => {
+                  const pool = biblio.filter((f) =>
+                    (biblioScope === "all" || (f.owner_email ?? "") === (meEmail ?? "")) &&
+                    (!biblioSearch.trim() ||
+                    f.question.toLowerCase().includes(biblioSearch.toLowerCase()) ||
+                    (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase())) &&
+                    (!biblioDif || (f.difficulty ?? 2) === biblioDif)
+                  ).map((f) => f.id);
+                  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+                  setBiblioSel(new Set(pool.slice(0, 20)));
+                }}
+              >
+                20 au hasard
+              </button>
+              <button
+                className="btn slim"
+                onClick={() => {
+                  const pool = biblio.filter((f) =>
+                    (biblioScope === "all" || (f.owner_email ?? "") === (meEmail ?? "")) &&
+                    (!biblioSearch.trim() ||
+                    f.question.toLowerCase().includes(biblioSearch.toLowerCase()) ||
+                    (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase())) &&
+                    (!biblioDif || (f.difficulty ?? 2) === biblioDif)
+                  ).map((f) => f.id);
+                  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+                  setBiblioSel(new Set(pool.slice(0, 30)));
+                }}
+              >
+                30 au hasard
               </button>
               <button className="btn slim" onClick={() => setBiblioSel(new Set())}>Deselectionner</button>
               <button className="btn slim warm" onClick={delBiblioSel} disabled={biblioSel.size === 0}>
                 Supprimer la selection ({biblioSel.size})
               </button>
+              <button className="btn slim good" onClick={insertBiblioSel} disabled={biblioSel.size === 0}>
+                Inserer la selection ({biblioSel.size})
+              </button>
+              <button className={"btn slim" + (biblioOrder === "ordre" ? " good" : "")} onClick={() => setBiblioOrder("ordre")}>Ordre coche</button>
+              <button className={"btn slim" + (biblioOrder === "aleatoire" ? " good" : "")} onClick={() => setBiblioOrder("aleatoire")}>Aleatoire</button>
             </div>
             {biblio.length === 0 && <p className="muted">Bibliotheque vide : creez une question puis cliquez sur Enregistrer dans la bibliotheque.</p>}
             {biblio
@@ -2316,7 +2450,8 @@ const [music, setMusic] = useState(false);
                 (biblioScope === "all" || (f.owner_email ?? "") === (meEmail ?? "")) &&
                 (!biblioSearch.trim() ||
                 f.question.toLowerCase().includes(biblioSearch.toLowerCase()) ||
-                (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase()))
+                (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase())) &&
+                (!biblioDif || (f.difficulty ?? 2) === biblioDif)
               )
               .map((f) => (
                 <div key={f.id} className="row gap" style={{ alignItems: "center", marginBottom: "6px", flexWrap: "wrap" }}>
@@ -2333,6 +2468,7 @@ const [music, setMusic] = useState(false);
                   <span style={{ flex: 1, minWidth: "180px" }}>
                     {f.question}
                     {f.category ? <span className="muted small"> [{f.category}]</span> : null}
+                    {(f.difficulty ?? 2) === 1 ? <span className="muted small"> - Facile</span> : (f.difficulty ?? 2) === 3 ? <span className="muted small"> - Difficile</span> : <span className="muted small"> - Moyen</span>}
                     {f.owner_email ? <span className="muted small"> &mdash; {f.owner_email}</span> : null}
                   </span>
                   <button className="btn slim" onClick={() => loadBiblioInto(f)}>Charger</button>

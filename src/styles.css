@@ -58,7 +58,7 @@ h1, h2, h3 { margin: 0; }
 .input:focus { border-color: #6366f1; }
 .input.narrow { width: 120px; }
 .row { display: flex; align-items: center; gap: 8px; }
-.row.wrap { flex-wrap: wrap; }
+.row.wrap { flex-wrap: wrap; flex-direction: row; align-items: center; }
 .row.gap { gap: 8px; }
 .row.spread { justify-content: space-between; align-items: flex-start; }
 .right { text-align: right; margin-left: auto; }
