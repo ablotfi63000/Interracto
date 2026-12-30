@@ -31,6 +31,38 @@ function HostInner({ code }) {
   const TCOL = ["#ef4444", "#3b82f6", "#22c55e", "#f59e0b", "#8b5cf6", "#ec4899", "#14b8a6", "#6b7280"];
   const WCOL = ["#f472b6", "#60a5fa", "#34d399", "#fbbf24", "#a78bfa", "#fb7185", "#2dd4bf", "#fb923c"];
   const [reactions, setReactions] = useState({});
+  const [reactPulse, setReactPulse] = useState(0);
+  const [reactTick, setReactTick] = useState(0);
+  const qStartRef = useRef(0);
+  const reactCountRef = useRef(0);
+  useEffect(() => { setReactions({}); setReactPulse(0); qStartRef.current = Date.now(); reactCountRef.current = 0; }, [current?.id]);
+  useEffect(() => {
+    if (!reactPulse) return;
+    const t = setInterval(() => setReactTick(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [reactPulse]);
+  useEffect(() => {
+    if (!presId) return;
+    let alive = true;
+    const poll = async () => {
+      const since = new Date(qStartRef.current || (Date.now() - 600000)).toISOString();
+      const { data: rs } = await supabase.from("reactions").select("emoji").eq("presentation_id", presId).gte("created_at", since);
+      if (!alive) return;
+      const agg = {};
+      (rs ?? []).forEach((x) => { agg[x.emoji] = (agg[x.emoji] ?? 0) + 1; });
+      setReactions(agg);
+      const tot = (rs ?? []).length;
+      if (tot > (reactCountRef.current || 0)) {
+        const nnow = Date.now();
+        setReactPulse(nnow);
+        setReactTick(nnow);
+      }
+      reactCountRef.current = tot;
+    };
+    poll();
+    const t = setInterval(poll, 3000);
+    return () => { alive = false; clearInterval(t); };
+  }, [presId, current?.id]);
   const [revealed, setRevealed] = useState(false);
   const [playing, setPlaying] = useState(false);
   const playTimer = useRef(null);
@@ -77,6 +109,7 @@ function HostInner({ code }) {
     multi: false,
     corrects: [],
     duration: Number(localStorage.getItem("interacto_durn")) || 30,
+    tags: "",
   });
 
   const [importTxt, setImportTxt] = useState("");
@@ -92,10 +125,13 @@ function HostInner({ code }) {
   const [biblioSel, setBiblioSel] = useState(new Set());
   const [biblioScope, setBiblioScope] = useState("all");
   const [biblioDif, setBiblioDif] = useState(0);
+  const [biblioTag, setBiblioTag] = useState("");
   const [biblioN, setBiblioN] = useState(15);
   const [editBiblioId, setEditBiblioId] = useState(null);
   const [impHelp, setImpHelp] = useState(false);
   const [barHelp, setBarHelp] = useState(false);
+  const [dupOpen, setDupOpen] = useState(false);
+  const [dups, setDups] = useState([]);
   const [biblioOrder, setBiblioOrder] = useState("ordre");
   const [meEmail, setMeEmail] = useState(null);
   useEffect(() => {
@@ -104,6 +140,7 @@ function HostInner({ code }) {
   const [light, setLight] = useState(localStorage.getItem("interacto_theme") === "light");
   const [screenLight, setScreenLight] = useState(localStorage.getItem("interacto_screenlight") === "light");
   const [fsOn, setFsOn] = useState(false);
+  const [barOpen, setBarOpen] = useState({ q: true, d: true, a: true, b: true });
   useEffect(() => { document.body.classList.toggle("light", light); }, [light]);
 
   const loadStuQs = useCallback(async () => {
@@ -350,15 +387,6 @@ function HostInner({ code }) {
               setForms((f0) => ({ ...f0, [k]: f0[k] || r.word }));
               if (r.team) setTcol((tc) => ({ ...tc, [k]: tc[k] || String(r.team) }));
             }
-          }
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "reactions" },
-        (p) => {
-          if (p.new.presentation_id === presId) {
-            setReactions((r) => ({ ...r, [p.new.emoji]: (r[p.new.emoji] ?? 0) + 1 }));
           }
         }
       )
@@ -699,6 +727,25 @@ function HostInner({ code }) {
     setMsg(src.length + " question(s)" + part + " exportee(s) en CSV (voir telechargements).");
   }
 
+  function scanDuplicates() {
+    if (!biblio?.length) { setMsg("Ouvrez d abord la bibliotheque."); return; }
+    const norm = (t) => (t ?? "").toString().toLowerCase().replace(/[^a-z0-9\u00e0-\u00ff]/gi, "");
+    const map = {};
+    biblio.forEach((f) => { const k = norm(f.question); if (!k) return; (map[k] = map[k] || []).push(f); });
+    const groups = Object.values(map).filter((g) => g.length > 1).map((g) => ({ question: g[0].question, items: g }));
+    setDups(groups);
+    setDupOpen(true);
+    if (!groups.length) setMsg("Aucun doublon trouve.");
+  }
+
+  async function removeDup(id) {
+    const { error } = await supabase.from("biblio").delete().eq("id", id);
+    if (error) { setMsg("Suppression impossible : " + error.message); return; }
+    setBiblio((biblio ?? []).filter((f) => f.id !== id));
+    setDups((dups ?? []).map((g) => ({ ...g, items: g.items.filter((it) => it.id !== id) })).filter((g) => g.items.length > 1));
+    setMsg("Doublon supprime.");
+  }
+
   function convertTsv() {
     const src = importTxt || "";
     if (!src.includes("\t") && !src.includes("|")) { setMsg("Rien a convertir : collez un tableau (Numbers/Excel) ou des lignes separees par des barres | ."); return; }
@@ -979,6 +1026,7 @@ function HostInner({ code }) {
       multi: form.kind === "quiz" && form.multi,
       duration_sec: form.kind === "quiz" || form.kind === "rating" ? Number(form.duration) : null,
       options: ["cloud", "open", "rating"].includes(form.kind) ? [] : labels.map((label, i) => ({ label, correct: form.kind === "quiz" && (form.multi ? form.corrects.includes(i) : form.correct === i) })),
+      tags: (form.tags ?? "").split(",").map((t) => t.trim()).filter(Boolean),
     };
     if (editBiblioId) {
       const { error } = await supabase.from("biblio").update(payload).eq("id", editBiblioId);
@@ -998,6 +1046,7 @@ function HostInner({ code }) {
       multi: form.kind === "quiz" && form.multi,
       duration_sec: form.kind === "quiz" || form.kind === "rating" ? Number(form.duration) : null,
       options: ["cloud", "open", "rating"].includes(form.kind) ? [] : labels.map((label, i) => ({ label, correct: form.kind === "quiz" && (form.multi ? form.corrects.includes(i) : form.correct === i) })),
+      tags: (form.tags ?? "").split(",").map((t) => t.trim()).filter(Boolean),
       owner_email: meEmail
     });
     if (error) { setMsg("Bibliotheque : " + error.message); return; }
@@ -1019,6 +1068,7 @@ function HostInner({ code }) {
       options: ["cloud", "open", "rating"].includes(f.kind) ? ["", ""] : (f.options?.length ? f.options.map((o) => o.label) : ["", ""]),
       correct: Math.max(0, (f.options ?? []).findIndex((o) => o.correct)),
       corrects: (f.options ?? []).map((o, i) => (o.correct ? i : -1)).filter((i) => i >= 0),
+      tags: (f.tags ?? []).join(", "),
     });
     setEditBiblioId(null);
     setMsg("Question chargee depuis la bibliotheque : ajustez puis validez.");
@@ -1071,6 +1121,7 @@ function HostInner({ code }) {
       f.question.toLowerCase().includes(biblioSearch.toLowerCase()) ||
       (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase())) &&
       (!biblioDif || (f.difficulty ?? 2) === biblioDif) &&
+      (!biblioTag || (f.tags ?? []).includes(biblioTag)) &&
       biblioSel.has(f.id)
     );
     if (!items.length) { setMsg("Aucune question selectionnee."); return; }
@@ -1343,6 +1394,42 @@ function HostInner({ code }) {
   };
   const pcol = (nm) => WCOL[(nm || "").split("").reduce((s2, ch) => s2 + ch.charCodeAt(0), 0) % WCOL.length];
 
+  async function createRevision() {
+    if (!acts.length) { setMsg("Aucune question dans cette seance."); return; }
+    const quizzes = acts.filter((a) => a.kind === "quiz" || a.kind === "vf");
+    if (!quizzes.length) { setMsg("Aucun quiz dans cette seance, pas de revision possible."); return; }
+    const quizIds = quizzes.map((a) => a.id);
+    const { data: allOpts } = await supabase.from("options").select("*").in("activity_id", quizIds);
+    const { data: resps } = await supabase.from("responses").select("activity_id, option_id, option_ids").in("activity_id", quizIds);
+    const failed = [];
+    quizzes.forEach((a) => {
+      const goods = new Set((allOpts ?? []).filter((o) => o.activity_id === a.id && (o.is_correct || o.id === a.correct_id)).map((o) => o.id));
+      const rs = (resps ?? []).filter((r) => r.activity_id === a.id);
+      if (!rs.length) return;
+      const ok = rs.filter((r) => a.multi ? ((r.option_ids ?? []).length === goods.size && (r.option_ids ?? []).every((x) => goods.has(x))) : goods.has(r.option_id)).length;
+      if (Math.round((ok / rs.length) * 100) < 50) failed.push(a);
+    });
+    if (!failed.length) { setMsg("Bravo : aucune question sous 50 % de reussite, pas besoin de revision !"); return; }
+    let ncode = "";
+    for (let t = 0; t < 20; t++) {
+      const c = String(Math.floor(100000 + Math.random() * 900000));
+      const { data: ex } = await supabase.from("presentations").select("id").eq("code", c).limit(1);
+      if (!ex || !ex.length) { ncode = c; break; }
+    }
+    if (!ncode) { setMsg("Impossible de generer un code, reessayez."); return; }
+    const { data: np, error: perr } = await supabase.from("presentations").insert({ code: ncode, title: "Revision - " + (presTitle || code), ended: false, defile: false, cold_mode: false }).select();
+    if (perr || !np || !np.length) { setMsg("Creation impossible : " + (perr?.message ?? "?")); return; }
+    let made = 0;
+    for (let i = 0; i < failed.length; i++) {
+      const a = failed[i];
+      const { data: na } = await supabase.from("activities").insert({ presentation_id: np[0].id, kind: a.kind, question: a.question, multi: a.multi ?? false, correct_id: a.correct_id ?? null, status: "closed", position: i + 1 }).select();
+      if (!na || !na.length) continue;
+      const oos = (allOpts ?? []).filter((o) => o.activity_id === a.id).map((o) => ({ activity_id: na[0].id, label: o.label, position: o.position ?? 0, is_correct: o.is_correct ?? false }));
+      if (oos.length) await supabase.from("options").insert(oos);
+      made++;
+    }
+    setMsg("Seance de revision creee : code " + ncode + " (" + made + " question(s) sous 50 %). Ouvrez-la depuis l accueil.");
+  }
   async function showStats() {
     if (!acts.length) { setMsg("Aucune question dans la seance."); return; }
     setEndRecap(true);
@@ -1884,9 +1971,13 @@ const [music, setMusic] = useState(false);
             
             <p className="muted small mt">Votes : {totalVotes}</p>
             <p className="muted small">En ligne : {online}</p>
-            <p className="muted small">
-              {Object.entries(reactions).map(([e, n]) => e + n + " ")}
-            </p>
+            <div className="row gap wrap" style={{ marginTop: 8 }}>
+              {Object.entries(reactions).length === 0 ? (
+                <span className="muted small">Pas encore de reaction</span>
+              ) : Object.entries(reactions).map(([e, n]) => (
+                <span key={e} style={{ fontSize: "26px", background: "rgba(128,128,128,0.18)", borderRadius: 10, padding: "4px 10px", lineHeight: 1.4 }}>{e} <b style={{ fontSize: "16px" }}>{n}</b></span>
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -1921,8 +2012,39 @@ const [music, setMusic] = useState(false);
               </div>
             </div>
           )}
+          {dupOpen && (
+            <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.6)", zIndex: 70, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} onClick={() => setDupOpen(false)}>
+              <div className="card" style={{ maxWidth: 560, width: "100%", maxHeight: "86vh", overflowY: "auto", margin: 16 }} onClick={(e) => e.stopPropagation()}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <h3 style={{ margin: 0 }}>Doublons</h3>
+                  <button className="btn slim" onClick={() => setDupOpen(false)}>Fermer</button>
+                </div>
+                <p className="muted small" style={{ marginTop: 4 }}>Questions dont l intitule (hors majuscules, accents et ponctuation) apparait plusieurs fois.</p>
+                {dups.length === 0 ? (
+                  <p className="muted small" style={{ marginTop: 8 }}>Aucun doublon.</p>
+                ) : dups.map((g, gi) => (
+                  <div key={gi} style={{ marginTop: 10, borderTop: "1px solid rgba(128,128,128,0.3)", paddingTop: 8 }}>
+                    <p className="small" style={{ margin: "0 0 4px", fontWeight: "bold" }}>{g.question}</p>
+                    {g.items.map((it) => (
+                      <div key={it.id} className="row gap" style={{ marginTop: 4, alignItems: "center" }}>
+                        <span className="muted small" style={{ flex: 1 }}>{(it.category || "sans categorie") + " · " + (it.kind || "quiz")}</span>
+                        <button className="btn slim" onClick={() => removeDup(it.id)}>Supprimer</button>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
       <div className={"card screen" + (screenLight ? " screenlight" : "") + (fsOn ? " fs" : "")} onDoubleClick={() => setFsOn((v) => !v)}>
+        {reactPulse > 0 && reactTick - reactPulse < 10000 && Object.keys(reactions).length > 0 && (
+          <div style={{ position: fsOn ? "fixed" : "absolute", bottom: fsOn ? 90 : 14, left: 0, right: 0, display: "flex", justifyContent: "center", alignItems: "center", gap: 18, pointerEvents: "none", zIndex: 30 }}>
+            {Object.entries(reactions).map(([e, n]) => (
+              <span key={e} style={{ fontSize: "46px", textShadow: "0 2px 10px rgba(0,0,0,0.5)" }}>{e} <b style={{ fontSize: "24px", color: "#ffffff", textShadow: "0 2px 6px rgba(0,0,0,0.6)" }}>{n}</b></span>
+            ))}
+          </div>
+        )}
           <button className="btn slim" style={{ position: "absolute", top: "8px", left: "14px", zIndex: 5 }} onClick={() => { const v = !screenLight; setScreenLight(v); localStorage.setItem("interacto_screenlight", v ? "light" : "dark"); }}>{screenLight ? "Fond sombre" : "Fond clair"}</button>
           <div className="credit">Conçu par Dr A. BELHAKEM · <span className="muted small">ver {APP_VERSION}</span></div>
         {soloRank !== null && (<div className="podwrap"><p className="podtitle">Classement participants</p>{soloRank.length > 0 ? (<div className="podstage">{/* PODSOLO */}<PodConfetti id="podconf2" /><div className="podcol">{soloRank[1] && (<div className="podhead pods2"><span className="podmedal">&#129354;</span><p className="podteam">{soloRank[1].name}</p><p className="podpts2">{soloRank[1].correct} pts</p></div>)}{soloRank[1] && <div className="podblock b2">2</div>}</div><div className="podcol"><div className="podhead pods1"><span className="podmedal">&#129351;</span><p className="podteam">{soloRank[0].name}</p><p className="podpts2">{soloRank[0].correct} pts</p></div><div className="podblock b1">1</div></div><div className="podcol">{soloRank[2] && (<div className="podhead pods3"><span className="podmedal">&#129353;</span><p className="podteam">{soloRank[2].name}</p><p className="podpts2">{soloRank[2].correct} pts</p></div>)}{soloRank[2] && <div className="podblock b3">3</div>}</div></div>) : null}{soloRank.length > 0 ? soloRank.map((p, i) => (<div key={i} className="podrow"><span className="podrank">{i === 0 ? "1er" : i + 1}</span><span className="podname">{p.name}</span><div className="bar-track podtrack"><div className="bar-fill" style={{ width: Math.round((p.correct / Math.max(1, soloRank[0].correct)) * 100) + "%", background: TCOL[i % TCOL.length] }}></div></div><b className="podpts">{p.correct} pts</b></div>)) : <p className="muted">En attente : verrouillez un quiz pour voir les scores.</p>}</div>)}
@@ -2085,7 +2207,7 @@ const [music, setMusic] = useState(false);
         )}
         {endRecap && (
           <div className="recap">
-            <div className="row gap" style={{ marginBottom: "10px" }}>{soloRank !== null ? (<button className="btn bilan" onClick={() => setPodFinal(true)}>Podium final plein ecran</button>) : null}{soloRank !== null ? (<button className="btn slim" onClick={() => { const lines = ["Pseudo;Score;Rang"]; soloRank.forEach((p, i) => lines.push(p.name + ";" + p.correct + ";" + (i + 1))); const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "notes-" + code + ".csv"; a.click(); URL.revokeObjectURL(a.href); }}>Export CSV</button>) : null}</div>
+            <div className="row gap" style={{ marginBottom: "10px" }}><button className="btn bilan" onClick={() => createRevision()}>Seance de revision</button>{soloRank !== null ? (<button className="btn bilan" onClick={() => setPodFinal(true)}>Podium final plein ecran</button>) : null}{soloRank !== null ? (<button className="btn slim" onClick={() => { const lines = ["Pseudo;Score;Rang"]; soloRank.forEach((p, i) => lines.push(p.name + ";" + p.correct + ";" + (i + 1))); const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" }); const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "notes-" + code + ".csv"; a.click(); URL.revokeObjectURL(a.href); }}>Export CSV</button>) : null}</div>
             {recapView === "general" && (
             <>
             <h3>Scores finaux par participant (quiz)</h3>
@@ -2359,8 +2481,8 @@ const [music, setMusic] = useState(false);
           <button className="btn slim" onClick={() => setTeleCmd(!teleCmd)}>{teleCmd ? "Cacher" : "Commandes"}</button>
           {teleCmd && (
             <>
-          <div className="grp grp-q">
-            <span className="grp-t">Question</span>
+          <div className={"grp grp-q" + (barOpen.q ? " open" : "")}>
+            <span className="grp-t" onClick={() => setBarOpen((o) => ({ ...o, q: !o.q }))}>{(barOpen.q ? "\u25BE " : "\u25B8 ") + "Question"}</span>
             <button className={"btn slim" + (cold ? " lit" : "")} onClick={() => toggleCold()}>Froid</button>
             <button className="btn warm" onClick={() => toggleOpen(current)}>
               {current.status === "open" ? "Verrouiller" : "Ouvrir"}
@@ -2394,8 +2516,8 @@ const [music, setMusic] = useState(false);
               </>
             )}
           </div>
-          <div className="grp grp-d">
-            <span className="grp-t">Defile</span>
+          <div className={"grp grp-d" + (barOpen.d ? " open" : "")}>
+            <span className="grp-t" onClick={() => setBarOpen((o) => ({ ...o, d: !o.d }))}>{(barOpen.d ? "\u25BE " : "\u25B8 ") + "Defile"}</span>
             {!playing ? (
               <button className="btn run" onClick={startRun}>Defiler</button>
             ) : (
@@ -2409,16 +2531,16 @@ const [music, setMusic] = useState(false);
               </>
             )}
           </div>
-          <div className="grp grp-a">
-            <span className="grp-t">Ambiance</span>
+          <div className={"grp grp-a" + (barOpen.a ? " open" : "")}>
+            <span className="grp-t" onClick={() => setBarOpen((o) => ({ ...o, a: !o.a }))}>{(barOpen.a ? "\u25BE " : "\u25B8 ") + "Ambiance"}</span>
             <button className="btn amb" onClick={toggleMusic}>{music ? "Stop musique" : "Musique"}</button>
             {["Classique", "Spécial", "Pastel", "Neon", "Clair"].map((t) => { const v = t === `Spécial` ? `kahoot` : t.toLowerCase(); return (<button key={t} className={"btn slim" + (theme === v ? " lit" : "")} onClick={() => setThm(v)}>{t}</button>); })}
             <button className="btn slim amb" onClick={() => playOnce(J_DEBUT, "triangle", 0.12)}>Debut</button>
             <button className="btn slim amb" onClick={() => playOnce(J_REFLEXION, "sine", 0.14)}>Reflexion</button>
             <button className="btn slim amb" onClick={() => playOnce(J_REPONSE, "triangle", 0.12)}>Reponse</button>
           </div>
-          <div className="grp grp-b">
-            <span className="grp-t">Bilan</span>
+          <div className={"grp grp-b" + (barOpen.b ? " open" : "")}>
+            <span className="grp-t" onClick={() => setBarOpen((o) => ({ ...o, b: !o.b }))}>{(barOpen.b ? "\u25BE " : "\u25B8 ") + "Bilan"}</span>
             <button className="btn bilan" onClick={showBoard}>Classement</button>
             <button className="btn bilan" onClick={showStats}>Stats étudiants</button>
             <button className="btn bilan" onClick={demoRecap}>Demo</button>
@@ -2562,6 +2684,7 @@ const [music, setMusic] = useState(false);
           </label>
           <button className={"btn slim" + (biblioScope === "all" ? " good" : "")} onClick={() => setBiblioScope("all")}>Tout le monde</button>
           <button className={"btn slim" + (biblioScope === "mine" ? " good" : "")} onClick={() => setBiblioScope("mine")}>Mes questions</button>
+          <button className="btn slim" onClick={scanDuplicates}>Doublons</button>
         </div>
         {biblio === null ? (
           <button className="btn" onClick={loadBiblio}>Ouvrir ma bibliotheque</button>
@@ -2590,6 +2713,14 @@ const [music, setMusic] = useState(false);
               <button className={"btn slim" + (biblioDif === 2 ? " good" : "")} onClick={() => setBiblioDif(2)}>Moyen</button>
               <button className={"btn slim" + (biblioDif === 3 ? " good" : "")} onClick={() => setBiblioDif(3)}>Difficile</button>
             </div>
+            {[...new Set(biblio.flatMap((f) => (f.tags ?? []).map((t) => t.trim()).filter(Boolean)))].sort().length > 0 && (
+              <div className="row gap wrap">
+                <button className={"btn slim" + (!biblioTag ? " good" : "")} onClick={() => setBiblioTag("")}>Tous les tags</button>
+                {[...new Set(biblio.flatMap((f) => (f.tags ?? []).map((t) => t.trim()).filter(Boolean)))].sort().map((t) => (
+                  <button key={t} className={"btn slim" + (biblioTag === t ? " good" : "")} onClick={() => setBiblioTag(biblioTag === t ? "" : t)}>{t}</button>
+                ))}
+              </div>
+            )}
             <div className="row gap">
               <button
                 className="btn slim"
@@ -2598,7 +2729,8 @@ const [music, setMusic] = useState(false);
                   (!biblioSearch.trim() ||
                   f.question.toLowerCase().includes(biblioSearch.toLowerCase()) ||
                   (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase())) &&
-                  (!biblioDif || (f.difficulty ?? 2) === biblioDif)
+                  (!biblioDif || (f.difficulty ?? 2) === biblioDif) &&
+                (!biblioTag || (f.tags ?? []).includes(biblioTag))
                 ).map((f) => f.id)))}
               >
                 Tout selectionner
@@ -2611,7 +2743,8 @@ const [music, setMusic] = useState(false);
                     (!biblioSearch.trim() ||
                     f.question.toLowerCase().includes(biblioSearch.toLowerCase()) ||
                     (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase())) &&
-                    (!biblioDif || (f.difficulty ?? 2) === biblioDif)
+                    (!biblioDif || (f.difficulty ?? 2) === biblioDif) &&
+                    (!biblioTag || (f.tags ?? []).includes(biblioTag))
                   ).map((f) => f.id);
                   for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
                   setBiblioSel(new Set(pool.slice(0, 10)));
@@ -2627,7 +2760,8 @@ const [music, setMusic] = useState(false);
                     (!biblioSearch.trim() ||
                     f.question.toLowerCase().includes(biblioSearch.toLowerCase()) ||
                     (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase())) &&
-                    (!biblioDif || (f.difficulty ?? 2) === biblioDif)
+                    (!biblioDif || (f.difficulty ?? 2) === biblioDif) &&
+                    (!biblioTag || (f.tags ?? []).includes(biblioTag))
                   ).map((f) => f.id);
                   for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
                   setBiblioSel(new Set(pool.slice(0, 20)));
@@ -2643,7 +2777,8 @@ const [music, setMusic] = useState(false);
                     (!biblioSearch.trim() ||
                     f.question.toLowerCase().includes(biblioSearch.toLowerCase()) ||
                     (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase())) &&
-                    (!biblioDif || (f.difficulty ?? 2) === biblioDif)
+                    (!biblioDif || (f.difficulty ?? 2) === biblioDif) &&
+                    (!biblioTag || (f.tags ?? []).includes(biblioTag))
                   ).map((f) => f.id);
                   for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
                   setBiblioSel(new Set(pool.slice(0, 30)));
@@ -2660,7 +2795,8 @@ const [music, setMusic] = useState(false);
                     (!biblioSearch.trim() ||
                     f.question.toLowerCase().includes(biblioSearch.toLowerCase()) ||
                     (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase())) &&
-                    (!biblioDif || (f.difficulty ?? 2) === biblioDif)
+                    (!biblioDif || (f.difficulty ?? 2) === biblioDif) &&
+                    (!biblioTag || (f.tags ?? []).includes(biblioTag))
                   ).map((f) => f.id);
                   for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
                   setBiblioSel(new Set(pool.slice(0, biblioN)));
@@ -2685,7 +2821,8 @@ const [music, setMusic] = useState(false);
                 (!biblioSearch.trim() ||
                 f.question.toLowerCase().includes(biblioSearch.toLowerCase()) ||
                 (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase())) &&
-                (!biblioDif || (f.difficulty ?? 2) === biblioDif)
+                (!biblioDif || (f.difficulty ?? 2) === biblioDif) &&
+                (!biblioTag || (f.tags ?? []).includes(biblioTag))
               )
               .map((f) => (
                 <div key={f.id} className="row gap" style={{ alignItems: "center", marginBottom: "6px", flexWrap: "wrap" }}>
@@ -2702,6 +2839,7 @@ const [music, setMusic] = useState(false);
                   <span style={{ flex: 1, minWidth: "180px" }}>
                     {f.question}
                     {f.category ? <span className="muted small"> [{f.category}]</span> : null}
+                    {(f.tags ?? []).length ? <span className="muted small"> {f.tags.join(" ")}</span> : null}
                     {(f.difficulty ?? 2) === 1 ? <span className="muted small"> - Facile</span> : (f.difficulty ?? 2) === 3 ? <span className="muted small"> - Difficile</span> : <span className="muted small"> - Moyen</span>}
                     {f.owner_email ? <span className="muted small"> &mdash; {f.owner_email}</span> : null}
                   </span>
@@ -2757,6 +2895,12 @@ const [music, setMusic] = useState(false);
           placeholder="Catégorie (facultatif)"
           value={form.category ?? ""}
           onChange={(e) => setForm({ ...form, category: e.target.value })}
+        />
+        <input
+          className="input"
+          placeholder="Tags libres, separes par des virgules (facultatif)"
+          value={form.tags ?? ""}
+          onChange={(e) => setForm({ ...form, tags: e.target.value })}
         />
         <div className="row gap">
           <label className="btn slim">+ Image
