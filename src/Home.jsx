@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./lib/supabase.js";
 import Login from "./Login.jsx";
+import { APP_VERSION } from "./version";
 
 const fmtDate = (iso) => {
   const d = new Date(iso);
@@ -113,7 +114,7 @@ export default function Home() {
     <div className="wrap center">
       <div className="card narrow">
         <div className="row spread" style={{ alignItems: "center" }}>
-          <h1>Interacto <span className="ver">1.3 T21tc</span> <span className="byline">By Dr A. BELHAKEM</span></h1>
+          <h1>Interacto <span className="ver">1.3 {APP_VERSION}</span> <span className="byline">By Dr A. BELHAKEM</span></h1>
           <button
             className="btn slim"
             onClick={() => { const v = !light; setLight(v); localStorage.setItem("interacto_theme", v ? "light" : "dark"); }}
