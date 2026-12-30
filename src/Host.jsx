@@ -91,6 +91,7 @@ function HostInner({ code }) {
   const [biblioSel, setBiblioSel] = useState(new Set());
   const [biblioScope, setBiblioScope] = useState("all");
   const [biblioDif, setBiblioDif] = useState(0);
+  const [biblioN, setBiblioN] = useState(15);
   const [biblioOrder, setBiblioOrder] = useState("ordre");
   const [meEmail, setMeEmail] = useState(null);
   useEffect(() => {
@@ -138,7 +139,7 @@ function HostInner({ code }) {
   const joinUrl = baseUrl() + "#/j/" + code;
 
   const computeLiveTeams = useCallback(async () => {
-    const quizzes = acts.filter((a) => a.kind === "quiz" && a.status === "closed");
+    const quizzes = acts.filter((a) => (a.kind === "quiz" || a.kind === "vf") && a.status === "closed");
     if (!quizzes.length) { setLiveTeams((lt) => (lt === null ? null : [])); return; }
     const ids = quizzes.map((a) => a.id);
     const { data: allOpts } = await supabase.from("options").select("*").in("activity_id", ids);
@@ -160,7 +161,7 @@ function HostInner({ code }) {
         const cs = new Set((allOpts ?? []).filter((o) => o.activity_id === a.id && o.is_correct).map((o) => o.id));
         ok = r.option_ids?.length === cs.size && r.option_ids.every((x) => cs.has(x));
       } else {
-        ok = r.option_id === a.correct_id;
+        ok = r.option_id === (a.correct_id || (allOpts ?? []).find((o) => o.activity_id === a.id && o.is_correct)?.id);
       }
       if (ok) p.correct++;
       p.nb++;
@@ -182,7 +183,7 @@ function HostInner({ code }) {
 
   const toggleLiveTeams = () => setLiveTeams((lt) => (lt === null ? [] : null));
   const [soloRank, setSoloRank] = useState(null);
-  const computeLiveSolo = useCallback(async () => { const quizzes = acts.filter((a) => a.kind === "quiz" && a.status === "closed"); if (!quizzes.length) { setSoloRank((lt) => (lt === null ? null : [])); return; } const ids = quizzes.map((a) => a.id); const { data: allOpts } = await supabase.from("options").select("*").in("activity_id", ids); const { data: resps } = await supabase.from("responses").select("*").in("activity_id", ids); const actById = new Map(quizzes.map((a) => [a.id, a])); const seen = new Set(); const tm = new Map(); (resps ?? []).forEach((r) => { const a = actById.get(r.activity_id); if (!a) return; const key = mergeKey(r) + "|" + r.activity_id; if (seen.has(key)) return; seen.add(key); const mk = mergeKey(r); const p = tm.get(mk) || { name: r.nickname || mk || "Anonyme", correct: 0, nb: 0 }; let ok = false; if (a.multi) { const cs = new Set((allOpts ?? []).filter((o) => o.activity_id === a.id && o.is_correct).map((o) => o.id)); ok = r.option_ids?.length === cs.size && r.option_ids.every((x) => cs.has(x)); } else { ok = r.option_id === a.correct_id; } if (ok) p.correct++; p.nb++; tm.set(mk, p); }); setSoloRank([...tm.values()].map((p) => ({ ...p, pct: p.nb ? Math.round((100 * p.correct) / p.nb) : 0 })).sort((x, y) => y.correct - x.correct || y.pct - x.pct).slice(0, 12)); }, [acts]);
+  const computeLiveSolo = useCallback(async () => { const quizzes = acts.filter((a) => (a.kind === "quiz" || a.kind === "vf") && a.status === "closed"); if (!quizzes.length) { setSoloRank((lt) => (lt === null ? null : [])); return; } const ids = quizzes.map((a) => a.id); const { data: allOpts } = await supabase.from("options").select("*").in("activity_id", ids); const { data: resps } = await supabase.from("responses").select("*").in("activity_id", ids); const actById = new Map(quizzes.map((a) => [a.id, a])); const seen = new Set(); const tm = new Map(); (resps ?? []).forEach((r) => { const a = actById.get(r.activity_id); if (!a) return; const key = mergeKey(r) + "|" + r.activity_id; if (seen.has(key)) return; seen.add(key); const mk = mergeKey(r); const p = tm.get(mk) || { name: r.nickname || mk || "Anonyme", correct: 0, nb: 0 }; let ok = false; if (a.multi) { const cs = new Set((allOpts ?? []).filter((o) => o.activity_id === a.id && o.is_correct).map((o) => o.id)); ok = r.option_ids?.length === cs.size && r.option_ids.every((x) => cs.has(x)); } else { ok = r.option_id === (a.correct_id || (allOpts ?? []).find((o) => o.activity_id === a.id && o.is_correct)?.id); } if (ok) p.correct++; p.nb++; tm.set(mk, p); }); setSoloRank([...tm.values()].map((p) => ({ ...p, pct: p.nb ? Math.round((100 * p.correct) / p.nb) : 0 })).sort((x, y) => y.correct - x.correct || y.pct - x.pct).slice(0, 12)); }, [acts]);
   useEffect(() => { if (soloRank === null) return; computeLiveSolo(); const t = setInterval(computeLiveSolo, 5000); return () => clearInterval(t); }, [soloRank === null, computeLiveSolo]);
   const toggleSoloRank = () => setSoloRank((lt) => (lt === null ? [] : null));
 
@@ -630,6 +631,114 @@ function HostInner({ code }) {
     setActs((prev) => prev.map((x) => (x.id === a.id ? { ...x, ...patch } : x)));
     if (current?.id === a.id) setCurrent((c) => ({ ...c, ...patch }));
   }
+  function tsvGuess(oneLine) {
+    const c = oneLine.split(/\t|\|/).map((x) => (x ?? "").trim());
+    let q = (c[0] || "").replace(/;/g, ",");
+    if (/^(question|questions)$/i.test(q)) return null;
+    if (!q) return null;
+    const opts = c.slice(1, 5).map((x) => (x || "").trim()).filter(Boolean).map((x) => x.replace(/;/g, ","));
+    const goodRaw = (c[5] || "").trim();
+    const cat = (c[6] || "").trim().replace(/;/g, ",");
+    const letters = ["A", "B", "C", "D"];
+    const goods = [];
+    goodRaw.split(/[,\s]+/).map((g) => g.trim().toUpperCase()).filter(Boolean).forEach((g) => {
+      const li = letters.indexOf(g);
+      if (li >= 0 && opts[li]) goods.push(opts[li]);
+      else {
+        const lbl = opts.find((o) => o.toUpperCase() === g);
+        if (lbl) goods.push(lbl);
+      }
+    });
+    let kind = "poll";
+    if (opts.length === 2 && opts.every((o) => /^(vrai|faux)$/i.test(o))) kind = "vf";
+    else if (!opts.length) kind = "cloud";
+    else if (goods.length > 1) kind = "quizm";
+    else if (goods.length === 1) kind = "quiz";
+    const parts = [kind, q];
+    opts.forEach((o) => parts.push(goods.includes(o) ? "*" + o : o));
+    if (cat) parts.push("cat=" + cat);
+    return parts.join(";");
+  }
+
+  function convertTsv() {
+    const src = importTxt || "";
+    if (!src.includes("\t") && !src.includes("|")) { setMsg("Rien a convertir : collez un tableau (Numbers/Excel) ou des lignes separees par des barres | ."); return; }
+    const out = [];
+    let conv = 0;
+    let ko = 0;
+    src.split(/\r?\n/).forEach((line) => {
+      if (!line.trim()) return;
+      if (!line.includes("\t") && !line.includes("|")) { out.push(line.trim()); return; }
+      const r = tsvGuess(line);
+      if (r) { out.push(r); conv++; } else { ko++; }
+    });
+    setImportTxt(out.join("\n"));
+    setMsg(conv + " ligne(s) convertie(s)" + (ko ? ", " + ko + " ignoree(s)" : "") + ". Verifiez puis cliquez Importer ou Vers la bibliotheque.");
+  }
+
+  async function bulkToBiblio() {
+    const lines = (importTxt || "").split("\n").map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) { setMsg("Aucune ligne : collez un tableau ou le format interne."); return; }
+    const rows = [];
+    lines.forEach((line) => {
+      let l = line;
+      if (l.includes("\t") || l.includes("|")) { const r = tsvGuess(l); if (!r) return; l = r; }
+      const f = l.split(";").map((x) => x.trim());
+      let type = (f[0] || "").toLowerCase();
+      const multi = type === "quizm";
+      if (type === "quizm") type = "quiz";
+      if (!["poll", "quiz", "vf", "cloud", "rank", "open", "rating"].includes(type)) return;
+      const question = (f[1] || "").trim();
+      if (!question) return;
+      let cat = null;
+      let img = null;
+      let exp = null;
+      const rest = [];
+      for (const part of f.slice(2)) {
+        if (/^cat=.+/i.test(part)) cat = part.slice(4);
+        else if (/^img=.+/i.test(part)) img = part.slice(4);
+        else if (/^exp=.+/i.test(part)) exp = part.slice(4);
+        else rest.push(part);
+      }
+      const free = ["cloud", "open", "rating"].includes(type);
+      if (!free && rest.length < 2) return;
+      rows.push({
+        kind: type,
+        question,
+        category: cat,
+        image_url: img || null,
+        explanation: exp || null,
+        keywords: null,
+        multi: type === "quiz" && multi,
+        duration_sec: null,
+        options: free ? [] : rest.map((label) => ({ label: label.replace(/^\*/, ""), correct: (type === "quiz" || type === "vf") && label.startsWith("*") })),
+      });
+    });
+    if (!rows.length) { setMsg("Aucune question exploitable dans le collage."); return; }
+    let existing = [];
+    let from4 = 0;
+    while (true) {
+      const r = await supabase.from("biblio").select("kind, question").order("created_at").range(from4, from4 + 999);
+      existing = existing.concat(r.data ?? []);
+      if (!r.data || r.data.length < 1000) break;
+      from4 += 1000;
+    }
+    const seen = new Set((existing ?? []).map((r) => r.kind + "||" + norm(r.question)));
+    let added = 0;
+    let skipped = 0;
+    for (const r of rows) {
+      const key = r.kind + "||" + norm(r.question);
+      if (seen.has(key)) { skipped++; continue; }
+      const { error } = await supabase.from("biblio").insert({ ...r, owner_email: meEmail });
+      if (error) { skipped++; continue; }
+      seen.add(key);
+      added++;
+    }
+    setImportTxt("");
+    setMsg("Vers la bibliotheque : " + added + " ajoutee(s), " + skipped + " ignoree(s) (doublons ou format).");
+    await loadBiblio();
+  }
+
     async function importBulk() {
     const lines = (importTxt || "").split("\n").map((l) => l.trim()).filter(Boolean);
     if (!lines.length) { setMsg("Aucune ligne a importer."); return; }
@@ -647,10 +756,12 @@ function HostInner({ code }) {
         if (!question) { ko++; continue; }
         let img = null;
         let exp = null;
+        let cat = null;
         const rest = [];
         for (const part of f.slice(2)) {
           if (/^img=.+/i.test(part)) img = part.slice(4);
           else if (/^exp=.+/i.test(part)) exp = part.slice(4);
+          else if (/^cat=.+/i.test(part)) cat = part.slice(4);
           else rest.push(part);
         }
         const isCloud = type === "cloud";
@@ -660,7 +771,7 @@ function HostInner({ code }) {
           presentation_id: presId,
           kind: type,
           question,
-          category: null,
+          category: cat,
           multi: type === "quiz" && multi,
           duration_sec: type === "quiz" || type === "rating" ? (Number(localStorage.getItem("interacto_durn")) || 30) : null,
           position: acts.length + ok,
@@ -1111,14 +1222,14 @@ function HostInner({ code }) {
     };
     let qTot = 0;
     let qOk = 0;
-    acts.filter((a) => a.kind === "quiz").forEach((a) => {
+    acts.filter((a) => a.kind === "quiz" || a.kind === "vf").forEach((a) => {
       const os = (optByAct.get(a.id) ?? []).sort((x, y) => x.position - y.position);
       (respByAct.get(a.id) ?? []).forEach((r) => {
         qTot++;
         if (a.multi) {
           const cs = new Set(os.filter((o) => o.is_correct).map((o) => o.id));
           if (r.option_ids?.length === cs.size && r.option_ids.every((x) => cs.has(x))) qOk++;
-        } else if (r.option_id === a.correct_id) qOk++;
+        } else if (r.option_id === (a.correct_id || os.find((o) => o.is_correct)?.id)) qOk++;
       });
     });
     const participants = new Set((resps ?? []).map((r) => r.nickname || "Anonyme")).size;
@@ -1173,7 +1284,7 @@ function HostInner({ code }) {
     if (!acts.length) { setMsg("Aucune question dans la seance."); return; }
     setEndRecap(true);
     const ids = acts.map((a) => a.id);
-    const quizzes = acts.filter((a) => a.kind === "quiz");
+    const quizzes = acts.filter((a) => a.kind === "quiz" || a.kind === "vf");
     const quizIds = quizzes.map((a) => a.id);
     const { data: allOpts } = await supabase.from("options").select("*").in("activity_id", ids);
     const { data: resps } = await supabase.from("responses").select("*").in("activity_id", ids);
@@ -1190,13 +1301,13 @@ function HostInner({ code }) {
       const name = r.nickname || "Anonyme";
       const p = map.get(key) || { name, answered: 0, correct: 0 };
       p.answered++;
-      if (a.kind === "quiz") {
+      if (a.kind === "quiz" || a.kind === "vf") {
         let ok = false;
         if (a.multi) {
           const correctSet = new Set((allOpts ?? []).filter((o) => o.activity_id === a.id && o.is_correct).map((o) => o.id));
           ok = r.option_ids?.length === correctSet.size && r.option_ids.every((x) => correctSet.has(x));
         } else {
-          ok = r.option_id === a.correct_id;
+          ok = r.option_id === (a.correct_id || (allOpts ?? []).find((o) => o.activity_id === a.id && o.is_correct)?.id);
         }
         if (ok) p.correct++;
       }
@@ -1212,7 +1323,7 @@ function HostInner({ code }) {
     const tm = new Map();
     (resps ?? []).forEach((r) => {
       const a = actById.get(r.activity_id);
-      if (!a || !r.team || a.kind !== "quiz") return;
+      if (!a || !r.team || (a.kind !== "quiz" && a.kind !== "vf")) return;
       const tk = String(r.team);
       const dedup = tk + "|" + r.activity_id;
       if (seen.has(dedup)) return;
@@ -1223,7 +1334,7 @@ function HostInner({ code }) {
         const correctSet = new Set((allOpts ?? []).filter((o) => o.activity_id === a.id && o.is_correct).map((o) => o.id));
         ok = r.option_ids?.length === correctSet.size && r.option_ids.every((x) => correctSet.has(x));
       } else {
-        ok = r.option_id === a.correct_id;
+        ok = r.option_id === (a.correct_id || (allOpts ?? []).find((o) => o.activity_id === a.id && o.is_correct)?.id);
       }
       if (ok) p.correct++;
       p.nb++;
@@ -1243,7 +1354,7 @@ function HostInner({ code }) {
       const rs = respByAct.get(a.id) ?? [];
       const n = new Set(rs.map((r) => mergeKey(r))).size;
       let extra = "";
-      if (a.kind === "quiz") {
+      if (a.kind === "quiz" || a.kind === "vf") {
         let ok = 0;
         rs.forEach((r) => {
           let good = false;
@@ -1251,7 +1362,7 @@ function HostInner({ code }) {
             const cs = new Set((allOpts ?? []).filter((o) => o.activity_id === a.id && o.is_correct).map((o) => o.id));
             good = r.option_ids?.length === cs.size && r.option_ids.every((x) => cs.has(x));
           } else {
-            good = r.option_id === a.correct_id;
+            good = r.option_id === (a.correct_id || (allOpts ?? []).find((o) => o.activity_id === a.id && o.is_correct)?.id);
           }
           if (good) ok++;
         });
@@ -1308,11 +1419,11 @@ function HostInner({ code }) {
           const cs = new Set((allOpts ?? []).filter((o) => o.activity_id === a.id && o.is_correct).map((o) => o.id));
           good = r.option_ids?.length === cs.size && r.option_ids.every((x) => cs.has(x));
         } else {
-          good = r.option_id === a.correct_id;
+          good = r.option_id === (a.correct_id || (allOpts ?? []).find((o) => o.activity_id === a.id && o.is_correct)?.id);
         }
         if (good) ok++;
       });
-      const options = (allOpts ?? []).filter((o) => o.activity_id === a.id).sort((x, y) => x.position - y.position).map((o) => ({ label: o.label, n: c[o.id] ?? 0, correct: kind === "quiz" && (a.multi ? o.is_correct : o.id === a.correct_id) }));
+      const options = (allOpts ?? []).filter((o) => o.activity_id === a.id).sort((x, y) => x.position - y.position).map((o) => ({ label: o.label, n: c[o.id] ?? 0, correct: (kind === "quiz" || kind === "vf") && (a.multi ? o.is_correct : o.id === (a.correct_id || (allOpts ?? []).find((x) => x.activity_id === a.id && x.is_correct)?.id)) }));
       return { ...base, options, pct: rs.length ? Math.round((ok / rs.length) * 100) : null };
     });
     setRecapData({ quiz: rq("quiz"), poll: rq("poll"), rank: rq("rank"), cloud: rq("cloud"), open: rq("open"), rating: rq("rating") });
@@ -1325,7 +1436,7 @@ function HostInner({ code }) {
     const { data: allOpts } = await supabase.from("options").select("*").in("activity_id", ids);
     const rnd = (n) => Math.floor(Math.random() * n);
     const NICKS = ["Alice", "Bilal", "Chloe", "David", "Emma", "Farid", "Gaby", "Hugo", "Ines", "Jules", "Karim", "Lea"];
-    const quizzes = acts.filter((a) => a.kind === "quiz");
+    const quizzes = acts.filter((a) => a.kind === "quiz" || a.kind === "vf");
     const tot = quizzes.length;
     const pp = [];
     const rdata = { quiz: [], poll: [], rank: [], cloud: [], open: [], rating: [] };
@@ -1336,7 +1447,7 @@ function HostInner({ code }) {
       const nRep = 8 + rnd(5);
       maxp = Math.max(maxp, nRep);
       let extra = "";
-      if (a.kind === "quiz") {
+      if (a.kind === "quiz" || a.kind === "vf") {
         let ok = 0;
         const cnt = {};
         for (let i = 0; i < nRep; i++) {
@@ -1347,13 +1458,13 @@ function HostInner({ code }) {
             picks.forEach((pid) => { cnt[pid] = (cnt[pid] ?? 0) + 1; });
             if (good) ok++;
           } else {
-            const pick = good ? (opts.find((o) => o.id === a.correct_id) ?? opts[0]) : opts[rnd(Math.max(1, opts.length))];
+            const pick = good ? (opts.find((o) => o.id === a.correct_id) ?? opts.find((o) => o.is_correct) ?? opts[0]) : opts[rnd(Math.max(1, opts.length))];
             cnt[pick.id] = (cnt[pick.id] ?? 0) + 1;
             if (good) ok++;
           }
         }
         extra = Math.round((ok / nRep) * 100) + "% de reussite";
-        rdata.quiz.push({ question: a.question, pct: Math.round((ok / nRep) * 100), options: opts.map((o) => ({ label: o.label, n: cnt[o.id] ?? 0, correct: a.multi ? o.is_correct : o.id === a.correct_id })) });
+        rdata.quiz.push({ question: a.question, pct: Math.round((ok / nRep) * 100), options: opts.map((o) => ({ label: o.label, n: cnt[o.id] ?? 0, correct: a.multi ? o.is_correct : o.id === (a.correct_id || opts.find((x) => x.is_correct)?.id) })) });
       } else if (a.kind === "poll") {
         const cnt = {};
         for (let i = 0; i < nRep; i++) { const o = opts[rnd(Math.max(1, opts.length))]; cnt[o.id] = (cnt[o.id] ?? 0) + 1; }
@@ -1408,7 +1519,7 @@ function HostInner({ code }) {
   };
 
   async function showBoard() {
-    const quizzes = acts.filter((a) => a.kind === "quiz");
+    const quizzes = acts.filter((a) => a.kind === "quiz" || a.kind === "vf");
     if (!quizzes.length) return setMsg("Aucun quiz dans la séance.");
     const ids = quizzes.map((a) => a.id);
     const { data: allOpts } = await supabase.from("options").select("*").in("activity_id", ids);
@@ -1426,7 +1537,7 @@ function HostInner({ code }) {
         );
         ok = r.option_ids?.length === correctSet.size && r.option_ids.every((x) => correctSet.has(x));
       } else {
-        ok = r.option_id === a.correct_id;
+        ok = r.option_id === (a.correct_id || (allOpts ?? []).find((o) => o.activity_id === a.id && o.is_correct)?.id);
       }
       if (!ok) return;
       const k = mergeKey(r);
@@ -1721,7 +1832,7 @@ const [music, setMusic] = useState(false);
 
       <div className={"card screen" + (screenLight ? " screenlight" : "") + (fsOn ? " fs" : "")} onDoubleClick={() => setFsOn((v) => !v)}>
           <button className="btn slim" style={{ position: "absolute", top: "8px", left: "14px", zIndex: 5 }} onClick={() => { const v = !screenLight; setScreenLight(v); localStorage.setItem("interacto_screenlight", v ? "light" : "dark"); }}>{screenLight ? "Fond sombre" : "Fond clair"}</button>
-          <div className="credit">Conçu par Dr A. BELHAKEM · <span className="muted small">ver T20net</span></div>
+          <div className="credit">Conçu par Dr A. BELHAKEM · <span className="muted small">ver T21tc</span></div>
         {soloRank !== null && (<div className="podwrap"><p className="podtitle">Classement participants</p>{soloRank.length > 0 ? (<div className="podstage">{/* PODSOLO */}<PodConfetti id="podconf2" /><div className="podcol">{soloRank[1] && (<div className="podhead pods2"><span className="podmedal">&#129354;</span><p className="podteam">{soloRank[1].name}</p><p className="podpts2">{soloRank[1].correct} pts</p></div>)}{soloRank[1] && <div className="podblock b2">2</div>}</div><div className="podcol"><div className="podhead pods1"><span className="podmedal">&#129351;</span><p className="podteam">{soloRank[0].name}</p><p className="podpts2">{soloRank[0].correct} pts</p></div><div className="podblock b1">1</div></div><div className="podcol">{soloRank[2] && (<div className="podhead pods3"><span className="podmedal">&#129353;</span><p className="podteam">{soloRank[2].name}</p><p className="podpts2">{soloRank[2].correct} pts</p></div>)}{soloRank[2] && <div className="podblock b3">3</div>}</div></div>) : null}{soloRank.length > 0 ? soloRank.map((p, i) => (<div key={i} className="podrow"><span className="podrank">{i === 0 ? "1er" : i + 1}</span><span className="podname">{p.name}</span><div className="bar-track podtrack"><div className="bar-fill" style={{ width: Math.round((p.correct / Math.max(1, soloRank[0].correct)) * 100) + "%", background: TCOL[i % TCOL.length] }}></div></div><b className="podpts">{p.correct} pts</b></div>)) : <p className="muted">En attente : verrouillez un quiz pour voir les scores.</p>}</div>)}
         {liveTeams !== null && (
           <div className="podium">
@@ -2324,6 +2435,7 @@ const [music, setMusic] = useState(false);
       </div>
       <div className="card">
         <h3>Import en masse</h3>
+        <p className="muted small">Ou collez des lignes de tableau (Numbers ou Excel) : question | reponse A | B | C | D | bonne(s) reponse(s) | categorie, puis cliquez Convertir tableau. Type devine : Vrai/Faux = vf, bonne(s) reponse(s) = quiz, reponses sans bonne = sondage, question sans reponses = nuage. La categorie alimente la bibliotheque et les filtres.</p>
         <p className="muted small">Une question par ligne : type;question;reponse A;*bonne reponse;C. Types : poll, quiz (asterisque = bonne reponse), quizm (plusieurs bonnes reponses), vf, cloud, rank, open (mots-cles apres la question, separes par ;) ou rating (jauge 1-5). Optionnel en fin de ligne : img=URL;exp=explication.</p>
         <textarea
           className="input"
@@ -2332,7 +2444,11 @@ const [music, setMusic] = useState(false);
           value={importTxt}
           onChange={(e) => setImportTxt(e.target.value)}
         />
-        <button className="btn primary" onClick={importBulk}>Importer</button>
+        <div className="row gap" style={{ marginTop: 6 }}>
+          <button className="btn primary" onClick={importBulk}>Importer</button>
+          <button className="btn slim" onClick={convertTsv}>Convertir tableau</button>
+          <button className="btn slim" onClick={bulkToBiblio}>Vers la bibliotheque</button>
+        </div>
       </div>
 
       <div className="card">
@@ -2433,6 +2549,23 @@ const [music, setMusic] = useState(false);
                 }}
               >
                 30 au hasard
+              </button>
+              <input className="input" style={{ width: "70px" }} type="number" min="1" max="300" value={biblioN} onChange={(e) => setBiblioN(Math.max(1, Math.min(300, Number(e.target.value) || 1)))} />
+              <button
+                className="btn slim"
+                onClick={() => {
+                  const pool = biblio.filter((f) =>
+                    (biblioScope === "all" || (f.owner_email ?? "") === (meEmail ?? "")) &&
+                    (!biblioSearch.trim() ||
+                    f.question.toLowerCase().includes(biblioSearch.toLowerCase()) ||
+                    (f.category ?? "").toLowerCase().includes(biblioSearch.toLowerCase())) &&
+                    (!biblioDif || (f.difficulty ?? 2) === biblioDif)
+                  ).map((f) => f.id);
+                  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+                  setBiblioSel(new Set(pool.slice(0, biblioN)));
+                }}
+              >
+                au hasard
               </button>
               <button className="btn slim" onClick={() => setBiblioSel(new Set())}>Deselectionner</button>
               <button className="btn slim warm" onClick={delBiblioSel} disabled={biblioSel.size === 0}>
