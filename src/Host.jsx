@@ -92,6 +92,8 @@ function HostInner({ code }) {
   const [biblioScope, setBiblioScope] = useState("all");
   const [biblioDif, setBiblioDif] = useState(0);
   const [biblioN, setBiblioN] = useState(15);
+  const [editBiblioId, setEditBiblioId] = useState(null);
+  const [impHelp, setImpHelp] = useState(false);
   const [biblioOrder, setBiblioOrder] = useState("ordre");
   const [meEmail, setMeEmail] = useState(null);
   useEffect(() => {
@@ -639,6 +641,9 @@ function HostInner({ code }) {
     const opts = c.slice(1, 5).map((x) => (x || "").trim()).filter(Boolean).map((x) => x.replace(/;/g, ","));
     const goodRaw = (c[5] || "").trim();
     const cat = (c[6] || "").trim().replace(/;/g, ",");
+    const img = (c[7] || "").trim();
+    const exp = (c[8] || "").trim().replace(/;/g, ",");
+    const dur = parseInt(c[9] || "", 10) || 0;
     const letters = ["A", "B", "C", "D"];
     const goods = [];
     goodRaw.split(/[,\s]+/).map((g) => g.trim().toUpperCase()).filter(Boolean).forEach((g) => {
@@ -657,6 +662,9 @@ function HostInner({ code }) {
     const parts = [kind, q];
     opts.forEach((o) => parts.push(goods.includes(o) ? "*" + o : o));
     if (cat) parts.push("cat=" + cat);
+    if (img) parts.push("img=" + img);
+    if (exp) parts.push("exp=" + exp);
+    if (dur > 0) parts.push("dur=" + dur);
     return parts.join(";");
   }
 
@@ -693,9 +701,11 @@ function HostInner({ code }) {
       let cat = null;
       let img = null;
       let exp = null;
+      let dur = null;
       const rest = [];
       for (const part of f.slice(2)) {
         if (/^cat=.+/i.test(part)) cat = part.slice(4);
+        else if (/^dur=\d+/i.test(part)) dur = parseInt(part.slice(4), 10);
         else if (/^img=.+/i.test(part)) img = part.slice(4);
         else if (/^exp=.+/i.test(part)) exp = part.slice(4);
         else rest.push(part);
@@ -710,7 +720,7 @@ function HostInner({ code }) {
         explanation: exp || null,
         keywords: null,
         multi: type === "quiz" && multi,
-        duration_sec: null,
+        duration_sec: dur || null,
         options: free ? [] : rest.map((label) => ({ label: label.replace(/^\*/, ""), correct: (type === "quiz" || type === "vf") && label.startsWith("*") })),
       });
     });
@@ -757,11 +767,13 @@ function HostInner({ code }) {
         let img = null;
         let exp = null;
         let cat = null;
+        let dur = null;
         const rest = [];
         for (const part of f.slice(2)) {
           if (/^img=.+/i.test(part)) img = part.slice(4);
           else if (/^exp=.+/i.test(part)) exp = part.slice(4);
           else if (/^cat=.+/i.test(part)) cat = part.slice(4);
+          else if (/^dur=\d+/i.test(part)) dur = parseInt(part.slice(4), 10);
           else rest.push(part);
         }
         const isCloud = type === "cloud";
@@ -773,7 +785,7 @@ function HostInner({ code }) {
           question,
           category: cat,
           multi: type === "quiz" && multi,
-          duration_sec: type === "quiz" || type === "rating" ? (Number(localStorage.getItem("interacto_durn")) || 30) : null,
+          duration_sec: dur ?? (type === "quiz" || type === "rating" ? (Number(localStorage.getItem("interacto_durn")) || 30) : null),
           position: acts.length + ok,
           status: "closed",
           image_url: img,
@@ -926,6 +938,25 @@ function HostInner({ code }) {
     const labels = form.options.map((o) => o.trim()).filter(Boolean);
     if (!["cloud", "open", "rating"].includes(form.kind) && labels.length < 2) return setMsg("Au moins 2 options.");
     if (form.kind === "quiz" && form.multi && !form.corrects.length) return setMsg("Cochez au moins une bonne reponse (OK).");
+    const payload = {
+      kind: form.kind,
+      question: form.question.trim(),
+      category: form.category?.trim() || null,
+      image_url: form.image_url || null,
+      explanation: form.explanation?.trim() || null,
+      keywords: form.kind === "open" ? (form.keywords ?? "") : null,
+      multi: form.kind === "quiz" && form.multi,
+      duration_sec: form.kind === "quiz" || form.kind === "rating" ? Number(form.duration) : null,
+      options: ["cloud", "open", "rating"].includes(form.kind) ? [] : labels.map((label, i) => ({ label, correct: form.kind === "quiz" && (form.multi ? form.corrects.includes(i) : form.correct === i) })),
+    };
+    if (editBiblioId) {
+      const { error } = await supabase.from("biblio").update(payload).eq("id", editBiblioId);
+      if (error) { setMsg("Mise a jour impossible : " + error.message); return; }
+      setEditBiblioId(null);
+      setMsg("Question mise a jour dans la bibliotheque.");
+      if (biblio !== null) await loadBiblio();
+      return;
+    }
     const { error } = await supabase.from("biblio").insert({
       kind: form.kind,
       question: form.question.trim(),
@@ -958,6 +989,7 @@ function HostInner({ code }) {
       correct: Math.max(0, (f.options ?? []).findIndex((o) => o.correct)),
       corrects: (f.options ?? []).map((o, i) => (o.correct ? i : -1)).filter((i) => i >= 0),
     });
+    setEditBiblioId(null);
     setMsg("Question chargee depuis la bibliotheque : ajustez puis validez.");
   }
 
@@ -985,7 +1017,7 @@ function HostInner({ code }) {
         .from("options")
         .insert(f.options.map((o, i) => ({ activity_id: act.id, label: o.label, position: i, is_correct: !!o.correct })))
         .select();
-      if (f.kind === "quiz" && !f.multi && opts) {
+      if ((f.kind === "quiz" || f.kind === "vf") && !f.multi && opts) {
         const ci = f.options.findIndex((o) => o.correct);
         if (ci >= 0 && opts[ci]) await supabase.from("activities").update({ correct_id: opts[ci].id }).eq("id", act.id);
       }
@@ -1039,7 +1071,7 @@ function HostInner({ code }) {
         const { data: opts } = await supabase.from("options").insert(
           f.options.map((o, i) => ({ activity_id: act.id, label: o.label, position: i, is_correct: !!o.correct }))
         ).select();
-        if (f.kind === "quiz" && !f.multi && opts) {
+        if ((f.kind === "quiz" || f.kind === "vf") && !f.multi && opts) {
           const ci = f.options.findIndex((o) => o.correct);
           if (ci >= 0 && opts[ci]) await supabase.from("activities").update({ correct_id: opts[ci].id }).eq("id", act.id);
         }
@@ -1832,7 +1864,7 @@ const [music, setMusic] = useState(false);
 
       <div className={"card screen" + (screenLight ? " screenlight" : "") + (fsOn ? " fs" : "")} onDoubleClick={() => setFsOn((v) => !v)}>
           <button className="btn slim" style={{ position: "absolute", top: "8px", left: "14px", zIndex: 5 }} onClick={() => { const v = !screenLight; setScreenLight(v); localStorage.setItem("interacto_screenlight", v ? "light" : "dark"); }}>{screenLight ? "Fond sombre" : "Fond clair"}</button>
-          <div className="credit">Conçu par Dr A. BELHAKEM · <span className="muted small">ver T21tc</span></div>
+          <div className="credit">Conçu par Dr A. BELHAKEM · <span className="muted small">ver T22vis</span></div>
         {soloRank !== null && (<div className="podwrap"><p className="podtitle">Classement participants</p>{soloRank.length > 0 ? (<div className="podstage">{/* PODSOLO */}<PodConfetti id="podconf2" /><div className="podcol">{soloRank[1] && (<div className="podhead pods2"><span className="podmedal">&#129354;</span><p className="podteam">{soloRank[1].name}</p><p className="podpts2">{soloRank[1].correct} pts</p></div>)}{soloRank[1] && <div className="podblock b2">2</div>}</div><div className="podcol"><div className="podhead pods1"><span className="podmedal">&#129351;</span><p className="podteam">{soloRank[0].name}</p><p className="podpts2">{soloRank[0].correct} pts</p></div><div className="podblock b1">1</div></div><div className="podcol">{soloRank[2] && (<div className="podhead pods3"><span className="podmedal">&#129353;</span><p className="podteam">{soloRank[2].name}</p><p className="podpts2">{soloRank[2].correct} pts</p></div>)}{soloRank[2] && <div className="podblock b3">3</div>}</div></div>) : null}{soloRank.length > 0 ? soloRank.map((p, i) => (<div key={i} className="podrow"><span className="podrank">{i === 0 ? "1er" : i + 1}</span><span className="podname">{p.name}</span><div className="bar-track podtrack"><div className="bar-fill" style={{ width: Math.round((p.correct / Math.max(1, soloRank[0].correct)) * 100) + "%", background: TCOL[i % TCOL.length] }}></div></div><b className="podpts">{p.correct} pts</b></div>)) : <p className="muted">En attente : verrouillez un quiz pour voir les scores.</p>}</div>)}
         {liveTeams !== null && (
           <div className="podium">
@@ -1959,13 +1991,13 @@ const [music, setMusic] = useState(false);
                     const n = counts[o.id] ?? 0;
                     const pct = totalVotes ? Math.round((n / totalVotes) * 100) : 0;
                     const good =
-                      current.kind === "quiz" &&
-                      (current.multi ? o.is_correct : current.correct_id === o.id);
+                      (current.kind === "quiz" || current.kind === "vf") &&
+                      (current.multi ? o.is_correct : (current.correct_id || current.options.find((x) => x.is_correct)?.id) === o.id);
                     return (
                       <div key={o.id} className="bar-row">
-                        <span className="bar-label">{o.label}</span>
+                        <span className="bar-label" style={good ? { color: "#22c55e", fontWeight: "bold" } : undefined}>{good ? "OK " : ""}{o.label}</span>
                         <div className="bar-track">
-                          <div className={"bar-fill" + (good ? " good" : current.kind === "quiz" ? " bad" : "")} style={{ width: pct + "%" }} />
+                          <div className={"bar-fill" + (good ? " good" : (current.kind === "quiz" || current.kind === "vf") ? " bad" : "")} style={{ width: pct + "%" }} />
                         </div>
                         <span className="bar-n">{n} ({pct}%)</span>
                       </div>
@@ -2435,7 +2467,12 @@ const [music, setMusic] = useState(false);
       </div>
       <div className="card">
         <h3>Import en masse</h3>
-        <p className="muted small">Ou collez des lignes de tableau (Numbers ou Excel) : question | reponse A | B | C | D | bonne(s) reponse(s) | categorie, puis cliquez Convertir tableau. Type devine : Vrai/Faux = vf, bonne(s) reponse(s) = quiz, reponses sans bonne = sondage, question sans reponses = nuage. La categorie alimente la bibliotheque et les filtres.</p>
+        <div className="row gap" style={{ marginTop: 6 }}>
+          <button className="btn slim" onClick={() => setImpHelp(!impHelp)}>{impHelp ? "Masquer l aide" : "Aide"}</button>
+        </div>
+        {impHelp && (
+          <p className="muted small">Colonnes du tableau : A question | B a E reponses | F bonne(s) reponse(s) (lettre ou texte, plusieurs lettres = quiz a reponses multiples) | G categorie | H image (URL) | I explication | J duree en secondes. Type devine : Vrai/Faux = vf, bonne(s) reponse(s) = quiz, reponses sans bonne = sondage, question sans reponses = nuage. Ou format interne : type;question;A;*B;C;cat=...;img=...;exp=...;dur=30.</p>
+        )}
         <p className="muted small">Une question par ligne : type;question;reponse A;*bonne reponse;C. Types : poll, quiz (asterisque = bonne reponse), quizm (plusieurs bonnes reponses), vf, cloud, rank, open (mots-cles apres la question, separes par ;) ou rating (jauge 1-5). Optionnel en fin de ligne : img=URL;exp=explication.</p>
         <textarea
           className="input"
@@ -2604,6 +2641,7 @@ const [music, setMusic] = useState(false);
                     {(f.difficulty ?? 2) === 1 ? <span className="muted small"> - Facile</span> : (f.difficulty ?? 2) === 3 ? <span className="muted small"> - Difficile</span> : <span className="muted small"> - Moyen</span>}
                     {f.owner_email ? <span className="muted small"> &mdash; {f.owner_email}</span> : null}
                   </span>
+                  <button className="btn slim" onClick={() => { loadBiblioInto(f); setEditBiblioId(f.id); setMsg("Modification : ajustez le formulaire ci-dessous puis validez."); }}>Modifier</button>
                   <button className="btn slim" onClick={() => loadBiblioInto(f)}>Charger</button>
                   <button className="btn slim good" onClick={() => insertBiblio(f)}>Inserer</button>
                   <button className="btn slim" onClick={() => delBiblio(f)}>Retirer</button>
@@ -2739,7 +2777,10 @@ const [music, setMusic] = useState(false);
             <button className="btn primary full" onClick={() => createActivity(true)}>Créer et projeter</button>
           </>
         )}
-        <button className="btn lit full" onClick={saveBiblio}>Enregistrer dans la bibliotheque</button>
+        <div className="row gap">
+          {editBiblioId && (<button className="btn slim" onClick={() => { setEditBiblioId(null); setMsg("Modification annulee."); }}>Annuler la modification</button>)}
+          <button className="btn lit full" onClick={saveBiblio}>{editBiblioId ? "Mettre a jour la question" : "Enregistrer dans la bibliotheque"}</button>
+        </div>
       </div>
     </div>
   );
