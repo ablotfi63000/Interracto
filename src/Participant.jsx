@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./lib/supabase.js";
 
 const REACTIONS = ["\u{1F44D}", "\u2764\uFE0F", "\u{1F602}", "\u{1F62E}", "\u{1F525}"];
+const buzz = (ms) => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} };
 
 export default function Participant({ code }) {
   const [pres, setPres] = useState(null);
@@ -22,7 +23,7 @@ export default function Participant({ code }) {
   const actIdRef = useRef(null);
   const lastSentRef = useRef(0);
   const spamGuard = () => {
-    if (Date.now() - lastSentRef.current < 5000) { setError("Trop rapide ! Patientez quelques secondes."); return false; }
+    if (Date.now() - lastSentRef.current < 5000) { setError("Trop rapide ! Patientez quelques secondes."); setTimeout(() => { setError(""); }, 5000); return false; }
     lastSentRef.current = Date.now();
     return true;
   };
@@ -31,7 +32,10 @@ export default function Participant({ code }) {
   const [picked, setPicked] = useState([]);
   const [shuffled, setShuffled] = useState([]);
   const [now, setNow] = useState(Date.now());
+  const [plight, setPlight] = useState(() => localStorage.getItem("interacto_plight") === "light");
   const [error, setError] = useState("");
+  const [flash, setFlash] = useState("");
+  const okFlash = (t) => { setFlash(t); setTimeout(() => setFlash(""), 900); };
   const [myQs, setMyQs] = useState([]);
   const [myQ, setMyQ] = useState("");
   const [qSent, setQSent] = useState(false);
@@ -112,6 +116,53 @@ export default function Participant({ code }) {
     })();
     return () => { alive = false; };
   }, [ended, pres?.id, participantKey]);
+
+  async function exportMyPDF() {
+    if (!pres) return;
+    const { data: acts } = await supabase.from("activities").select("id, kind, question, multi, correct_id").eq("presentation_id", pres.id);
+    if (!acts || !acts.length) { setError("Aucune question dans cette seance."); return; }
+    const ids = acts.map((a) => a.id);
+    const { data: opts } = await supabase.from("options").select("id, activity_id, label, is_correct").in("activity_id", ids);
+    const { data: mine } = await supabase.from("responses").select("activity_id, option_id, option_ids, word, rating").eq("participant_key", participantKey).in("activity_id", ids);
+    const rmap = new Map((mine ?? []).map((r) => [r.activity_id, r]));
+    let okQuiz = 0, totQuiz = 0;
+    const cards = acts.map((a) => {
+      const r = rmap.get(a.id);
+      const oos = (opts ?? []).filter((o) => o.activity_id === a.id);
+      let myAns = "-", corr = "", good = null, mark = "";
+      if (a.kind === "quiz") {
+        totQuiz++;
+        const lab = (id) => (oos.find((o) => o.id === id) ?? {}).label ?? "?";
+        if (r) myAns = a.multi ? (r.option_ids ?? []).map(lab).join(" + ") : (r.option_id ? lab(r.option_id) : "-");
+        const goods = oos.filter((o) => o.is_correct || o.id === a.correct_id);
+        corr = goods.map((o) => o.label).join(" + ");
+        const gset = new Set(goods.map((o) => o.id));
+        good = r ? (a.multi ? (r.option_ids ?? []).length === gset.size && (r.option_ids ?? []).every((x) => gset.has(x)) : gset.has(r.option_id)) : false;
+        if (good) { okQuiz++; mark = "\u2713 "; } else if (r) { mark = "\u2717 "; }
+      } else if (a.kind === "poll") {
+        const lab = (id) => (oos.find((o) => o.id === id) ?? {}).label ?? "?";
+        if (r) myAns = (r.option_ids ?? []).length ? (r.option_ids ?? []).map(lab).join(" + ") : (r.option_id ? lab(r.option_id) : "-");
+      } else if (a.kind === "cloud" || a.kind === "open") { myAns = r?.word || "-"; }
+      else if (a.kind === "rating") { myAns = r?.rating != null ? String(r.rating) + "/5" : "-"; }
+      else if (a.kind === "rank") { myAns = r?.word ? "participation classee" : "-"; }
+      return `<div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px 14px;margin:0 0 10px;page-break-inside:avoid">` +
+        `<p style="margin:0 0 6px;font-weight:700">${mark}${a.question ?? ""} <span style="font-weight:400;color:#64748b">(${a.kind})</span></p>` +
+        `<p style="margin:2px 0">Ma reponse : <b>${myAns}</b></p>` +
+        (a.kind === "quiz" ? `<p style="margin:2px 0;color:#16a34a">Bonne reponse : <b>${corr}</b>${good === false && r ? " &mdash; a reviser" : ""}</p>` : "") +
+      `</div>`;
+    }).join("");
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Mon rapport ${pres.title ? pres.title + " - " : ""}${nickname || ""}</title>` +
+      `<style>body{font-family:-apple-system,system-ui,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#0f172a}h1{font-size:20px}h2{font-size:16px;color:#475569}p{line-height:1.45}</style></head><body>` +
+      `<h1>${pres.title ? pres.title : "Seance"} &mdash; mon rapport</h1>` +
+      `<h2>${nickname || "Participant"} &mdash; ${new Date().toLocaleDateString("fr-FR")}</h2>` +
+      `<p>Score quiz : <b>${okQuiz} / ${totQuiz}</b>${score && score.answered ? " (" + score.answered + " reponse(s) donnee(s))" : ""}</p>` +
+      cards +
+      `</body></html>`;
+    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const u = URL.createObjectURL(blob);
+    window.open(u, "_blank");
+    setTimeout(() => URL.revokeObjectURL(u), 60000);
+  }
 
   useEffect(() => {
     if (!joined) return;
@@ -232,6 +283,8 @@ export default function Participant({ code }) {
 
   const togglePick = (o) => {
     if (answered || locked) return;
+    buzz(15);
+    okFlash("Choix enregistre \u2713");
     setPicked((p) => (p.includes(o.id) ? p.filter((x) => x !== o.id) : [...p, o.id]));
   };
 
@@ -251,6 +304,8 @@ export default function Participant({ code }) {
   const [myRank, setMyRank] = useState(null); useEffect(() => { const check = async () => { if (!pres?.id || activity?.kind !== "quiz" || activity?.status !== "closed" || !activity?.revealed) { setMyRank(null); return; } const { data: as } = await supabase.from("activities").select("id, kind, multi, correct_id, status").eq("presentation_id", pres.id).eq("kind", "quiz").eq("status", "closed"); if (!as?.length) { setMyRank(null); return; } const ids = as.map((a) => a.id); const { data: os } = await supabase.from("options").select("id, activity_id, is_correct").in("activity_id", ids); const { data: rs } = await supabase.from("responses").select("*").in("activity_id", ids); const actById = new Map(as.map((a) => [a.id, a])); const seen = new Set(); const map = new Map(); (rs ?? []).forEach((r) => { const a = actById.get(r.activity_id); if (!a) return; const key = (r.nickname || r.participant_key) + "|" + r.activity_id; if (seen.has(key)) return; seen.add(key); const k = r.nickname || r.participant_key; const p = map.get(k) || { c: 0 }; let ok = false; if (a.multi) { const cs = new Set((os ?? []).filter((o) => o.activity_id === a.id && o.is_correct).map((o) => o.id)); ok = r.option_ids?.length === cs.size && r.option_ids.every((x) => cs.has(x)); } else { ok = r.option_id === a.correct_id; } if (ok) p.c++; map.set(k, p); }); const arr = [...map.entries()].map(([k, p]) => ({ k, c: p.c })).sort((x, y) => y.c - x.c); const idx = arr.findIndex((p) => p.k === (nickname || participantKey)); setMyRank(idx >= 0 ? { pos: idx + 1, pts: arr[idx].c, tot: arr.length } : null); }; check(); const t = setInterval(check, 5000); return () => clearInterval(t); }, [pres?.id, activity?.id, activity?.kind, activity?.status]);
   const [corrOn, setCorrOn] = useState(false); useEffect(() => { if (!answered || activity?.kind !== "rank") return; const check = async () => { const { data: a } = await supabase.from("activities").select("revealed").eq("id", activity.id).single(); setCorrOn(!!a?.revealed); }; check(); const t = setInterval(check, 2000); return () => clearInterval(t); }, [answered, activity?.id, activity?.kind]); const sendMulti = async () => {
     if (!picked.length || answered || locked) return;
+    buzz(30);
+    okFlash("Reponse envoyee \u2713");
     const { error: err } = await supabase.from("responses").upsert(
             { activity_id: activity.id, option_ids: picked, participant_key: participantKey, nickname: nickname || null, team: team },
       { onConflict: "activity_id,participant_key" }
@@ -265,6 +320,8 @@ export default function Participant({ code }) {
   const sendWord = async () => {
     const w = activity.kind === "open" ? word.trim() : word.trim().toLowerCase();
     if (!w || answered || locked) return;
+    buzz(30);
+    okFlash("Mot envoye \u2713");
     const { error: err } = await supabase.from("responses").upsert(
             { activity_id: activity.id, word: w, participant_key: participantKey, nickname: nickname || null, team: team },
       { onConflict: "activity_id,participant_key" }
@@ -278,7 +335,7 @@ export default function Participant({ code }) {
   };
 
   const sendRating = async (v) => {
-    if (answered || locked) return;
+    if (answered || locked) return; buzz(30); okFlash("Note envoyee \u2713");
     const { error: err } = await supabase.from("responses").upsert(
       { activity_id: activity.id, rating: v, participant_key: participantKey, nickname: nickname || null, team: team },
       { onConflict: "activity_id,participant_key" }
@@ -289,6 +346,8 @@ export default function Participant({ code }) {
 
   const react = async (emoji) => {
     if (!pres || !spamGuard()) return;
+    buzz(30);
+    okFlash("Reaction envoyee \u2713");
     await supabase.from("reactions").insert({ presentation_id: pres.id, emoji });
   };
 
@@ -320,6 +379,7 @@ export default function Participant({ code }) {
             Rejoindre
           </button>
           {error && <p className="error">{error}</p>}
+          {flash && <p className="small" style={{ color: "#22c55e", fontWeight: 800, textAlign: "center", margin: "4px 0" }}>{flash}</p>}
         </div>
       </div>
     );
@@ -344,13 +404,16 @@ export default function Participant({ code }) {
   }
 
   return (
-    <div className={"wrap mobile theme-" + (pres?.theme || "classique")}>
+    <div className={"wrap mobile theme-" + (pres?.theme || "classique") + (plight ? " plight" : "")}>
+      {plight && (<style>{`.wrap.mobile.plight{background:#eef2f8!important;color:#16233c!important}.wrap.mobile.plight .card{background:#ffffff!important;color:#16233c!important;border-color:#d7deeb!important}.wrap.mobile.plight h1,.wrap.mobile.plight h2,.wrap.mobile.plight h3,.wrap.mobile.plight b{color:#101a30!important}.wrap.mobile.plight .muted{color:#5b6a85!important}.wrap.mobile.plight .input{background:#ffffff!important;color:#16233c!important;border-color:#c4cede!important}.wrap.mobile.plight .btn{background:#e6ebf4!important;color:#16233c!important}.wrap.mobile.plight .btn.primary{background:#2563eb!important;color:#ffffff!important}.wrap.mobile.plight .timer{color:#c2410c!important}`}</style>)}
+      <button className="btn slim" style={{ position: "fixed", top: 8, right: 8, zIndex: 40 }} onClick={() => { const v = !plight; setPlight(v); localStorage.setItem("interacto_plight", v ? "light" : "dark"); }}>{plight ? "Nuit" : "Jour"}</button>
       {offline && <div className="offbanner">Connexion perdue - tentative de reconnexion en cours...</div>}
       {presPaused ? <div style={{ background: "#f59e0b", color: "#111", padding: "8px 12px", borderRadius: "8px", textAlign: "center", fontWeight: "700" }}>Pause de l animateur</div> : null}
       <p className="muted small">
         {code.slice(0, 3)} {code.slice(3)} {nickname ? "- " + nickname : ""} {team ? <span style={{ color: TCOLP[team - 1], fontWeight: 800 }}>[Equipe {team}]</span> : null}
       </p>
       {error && <p className="error">{error}</p>}
+      {flash && <p className="small" style={{ color: "#22c55e", fontWeight: 800, textAlign: "center", margin: "4px 0" }}>{flash}</p>}
 
       {ended && (
         <div>
@@ -359,6 +422,7 @@ export default function Participant({ code }) {
           {score && (
             <p className="muted">Votre score : {score.correct} / {score.total}</p>
           )}
+          <button className="btn" style={{ marginTop: "10px" }} onClick={() => exportMyPDF()}>Mon rapport (PDF)</button>
         </div>
       )}
       {!activity && !ended && (
@@ -418,17 +482,21 @@ export default function Participant({ code }) {
             answered ? (
               <>
                 <p className="ok-msg">Mot envoyé !</p>
-                <div className="cloud mini">
-                  {(() => {
-                    const c = {};
-                    words.forEach((w) => {
-                      c[w] = (c[w] ?? 0) + 1;
-                    });
-                    return Object.entries(c).map(([w, n]) => (
-                      <span key={w} style={{ fontSize: 0.8 + n * 0.2 + "rem" }}>{w} </span>
-                    ));
-                  })()}
-                </div>
+                {activity.revealed ? (
+                  <div className="cloud mini">
+                    {(() => {
+                      const c = {};
+                      words.forEach((w) => {
+                        c[w] = (c[w] ?? 0) + 1;
+                      });
+                      return Object.entries(c).map(([w, n]) => (
+                        <span key={w} style={{ fontSize: 0.8 + n * 0.2 + "rem" }}>{w} </span>
+                      ));
+                    })()}
+                  </div>
+                ) : (
+                  <p className="muted small">Le nuage sera affiche par l animateur au moment du devoilement.</p>
+                )}
               </>
             ) : (
               <div className="row gap">
