@@ -325,3 +325,8 @@ body.light .offbanner { background: #dc2626; }
 .theme-neon .option.picked { background: rgba(0, 229, 255, 0.15); border-color: #00e5ff; color: #00e5ff; }
 .theme-neon .input { background: #120425; border-color: #ff2bd6; color: #f0f9ff; }
 .theme-neon .expl { background: #120425; color: #7dd3fc; border-left: 3px solid #ff2bd6; }
+/* RUSTINE160 : cartouches de la barre d outils (groupe ouvert = boutons visibles) */
+.ctrlbar .grp-t { cursor: pointer; user-select: none; }
+.ctrlbar .grp:not(.open) > :not(.grp-t) { display: none; }
+.ctrlbar .grp.off { display: none; }
+.ctrlbar .grp.open > .grp-t { color: #22c55e; }
