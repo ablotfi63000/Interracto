@@ -2,6 +2,7 @@ import Qr from "./Qr.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase, baseUrl } from "./lib/supabase.js";
 import Login from "./Login.jsx";
+import { APP_VERSION } from "./version";
 
 const norm = (w) =>
   (w ?? "").toString().trim().toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[.,;:!?'"«»()]/g, "").replace(/^(.{3,}[^s])s$/, "$1");
@@ -94,6 +95,7 @@ function HostInner({ code }) {
   const [biblioN, setBiblioN] = useState(15);
   const [editBiblioId, setEditBiblioId] = useState(null);
   const [impHelp, setImpHelp] = useState(false);
+  const [barHelp, setBarHelp] = useState(false);
   const [biblioOrder, setBiblioOrder] = useState("ordre");
   const [meEmail, setMeEmail] = useState(null);
   useEffect(() => {
@@ -666,6 +668,35 @@ function HostInner({ code }) {
     if (exp) parts.push("exp=" + exp);
     if (dur > 0) parts.push("dur=" + dur);
     return parts.join(";");
+  }
+
+  function copyTemplate() {
+    const tpl = "Question\tA\tB\tC\tD\tBonne(s) reponse(s)\tCategorie\tImage (URL)\tExplication\tDuree (s)\n";
+    const ok = () => setMsg("Gabarit copie : ouvrez Numbers/Excel, touchez une cellule et collez.");
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(tpl).then(ok).catch(() => { setImportTxt(tpl); setMsg("Copie automatique refusee : gabarit place dans la zone, copiez-le a la main."); });
+    } else { setImportTxt(tpl); setMsg("Gabarit place dans la zone : copiez-le, puis collez-le dans Numbers/Excel."); }
+  }
+
+  function biblioCSV() {
+    if (!biblio?.length) { setMsg("Bibliotheque vide : rien a exporter."); return; }
+    const src = biblioSel?.size ? biblio.filter((f) => biblioSel.has(f.id)) : biblio;
+    const part = biblioSel?.size ? " selectionnee(s)" : "";
+    const esc = (v) => { const t = (v ?? "").toString(); return /[",;\n\t]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+    const rows = [["Question", "A", "B", "C", "D", "Bonne(s) reponse(s)", "Categorie", "Image (URL)", "Explication", "Duree (s)"]];
+    src.forEach((f) => {
+      const opts = f.options ?? [];
+      const letters = opts.map((o, i) => (o.correct ? "ABCDEFGH"[i] : "")).filter(Boolean).join(",");
+      rows.push([f.question, opts[0]?.label ?? "", opts[1]?.label ?? "", opts[2]?.label ?? "", opts[3]?.label ?? "", letters, f.category ?? "", f.image_url ?? "", f.explanation ?? "", f.duration_sec ?? ""]);
+    });
+    const csv = rows.map((r) => r.map(esc).join(";")).join("\r\n") + "\r\n";
+    const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "interacto-biblio-" + new Date().toISOString().slice(0, 10) + ".csv";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    setMsg(src.length + " question(s)" + part + " exportee(s) en CSV (voir telechargements).");
   }
 
   function convertTsv() {
@@ -1862,9 +1893,38 @@ const [music, setMusic] = useState(false);
 
       {msg && <p className="error">{msg}</p>}
 
+          {barHelp && (
+            <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.6)", zIndex: 70, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }} onClick={() => setBarHelp(false)}>
+              <div className="card" style={{ maxWidth: 640, width: "100%", maxHeight: "86vh", overflowY: "auto", margin: 16 }} onClick={(e) => e.stopPropagation()}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                  <h3 style={{ margin: 0 }}>Guide de la barre</h3>
+                  <button className="btn slim" onClick={() => setBarHelp(false)}>Fermer</button>
+                </div>
+                <p className="muted small" style={{ marginTop: 4 }}>Touchez l ecran hors de ce cadre pour fermer.</p>
+                <p style={{ margin: "12px 0 4px", fontWeight: "bold", color: "#3b82f6", fontSize: "1.05rem" }}>Question</p>
+                <p className="small" style={{ margin: "3px 0" }}><b>Ouvrir</b> : lance la question, les etudiants repondent.</p>
+                <p className="small" style={{ margin: "3px 0" }}><b>Verrouiller</b> : clot la question et fige les votes.</p>
+                <p className="small" style={{ margin: "3px 0" }}><b>Chrono</b> : duree de la question, reglable avant ouverture. <b>Pause</b> : arrete le decompte.</p>
+                <p className="small" style={{ margin: "3px 0" }}><b>Afficher / Masquer</b> : montre ou cache les resultats aux etudiants. La bonne reponse reste marquee OK vert sur votre graphique.</p>
+                <p className="small" style={{ margin: "3px 0" }}><b>Mode froid</b> : les etudiants voient les reponses des autres en direct.</p>
+                <p className="small" style={{ margin: "3px 0" }}><b>Defilement</b> : enchainement automatique des questions.</p>
+                <p style={{ margin: "12px 0 4px", fontWeight: "bold", color: "#8b5cf6", fontSize: "1.05rem" }}>Ambiance</p>
+                <p className="small" style={{ margin: "3px 0" }}><b>Musique</b> : fond sonore. <b>Debut / Reflexion / Reponse</b> : jingles selon le moment de la question.</p>
+                <p style={{ margin: "12px 0 4px", fontWeight: "bold", color: "#22c55e", fontSize: "1.05rem" }}>Bilan</p>
+                <p className="small" style={{ margin: "3px 0" }}><b>Classement participants</b> : scores individuels de la seance.</p>
+                <p className="small" style={{ margin: "3px 0" }}><b>Classement / Concours equipes</b> : scores par equipes, en temps reel pour le concours.</p>
+                <p className="small" style={{ margin: "3px 0" }}><b>Stats etudiants</b> : participation. <b>Demo</b> : demonstration simulee.</p>
+                <p className="small" style={{ margin: "3px 0" }}><b>Export CSV / Rapport PDF</b> : bilans telechargeables de la seance.</p>
+                <p className="small" style={{ margin: "3px 0" }}><b>Reviser cette question</b> : propose de relancer une question ratee (moins de 50 % de reussite).</p>
+                <p style={{ margin: "12px 0 4px", fontWeight: "bold", color: "#f59e0b", fontSize: "1.05rem" }}>Clavier</p>
+                <p className="small" style={{ margin: "3px 0" }}>Espace = Afficher/Masquer · V = Verrouiller/Ouvrir · M = Musique · P = Pause · fleches = navigation.</p>
+              </div>
+            </div>
+          )}
+
       <div className={"card screen" + (screenLight ? " screenlight" : "") + (fsOn ? " fs" : "")} onDoubleClick={() => setFsOn((v) => !v)}>
           <button className="btn slim" style={{ position: "absolute", top: "8px", left: "14px", zIndex: 5 }} onClick={() => { const v = !screenLight; setScreenLight(v); localStorage.setItem("interacto_screenlight", v ? "light" : "dark"); }}>{screenLight ? "Fond sombre" : "Fond clair"}</button>
-          <div className="credit">Conçu par Dr A. BELHAKEM · <span className="muted small">ver T22vis</span></div>
+          <div className="credit">Conçu par Dr A. BELHAKEM · <span className="muted small">ver {APP_VERSION}</span></div>
         {soloRank !== null && (<div className="podwrap"><p className="podtitle">Classement participants</p>{soloRank.length > 0 ? (<div className="podstage">{/* PODSOLO */}<PodConfetti id="podconf2" /><div className="podcol">{soloRank[1] && (<div className="podhead pods2"><span className="podmedal">&#129354;</span><p className="podteam">{soloRank[1].name}</p><p className="podpts2">{soloRank[1].correct} pts</p></div>)}{soloRank[1] && <div className="podblock b2">2</div>}</div><div className="podcol"><div className="podhead pods1"><span className="podmedal">&#129351;</span><p className="podteam">{soloRank[0].name}</p><p className="podpts2">{soloRank[0].correct} pts</p></div><div className="podblock b1">1</div></div><div className="podcol">{soloRank[2] && (<div className="podhead pods3"><span className="podmedal">&#129353;</span><p className="podteam">{soloRank[2].name}</p><p className="podpts2">{soloRank[2].correct} pts</p></div>)}{soloRank[2] && <div className="podblock b3">3</div>}</div></div>) : null}{soloRank.length > 0 ? soloRank.map((p, i) => (<div key={i} className="podrow"><span className="podrank">{i === 0 ? "1er" : i + 1}</span><span className="podname">{p.name}</span><div className="bar-track podtrack"><div className="bar-fill" style={{ width: Math.round((p.correct / Math.max(1, soloRank[0].correct)) * 100) + "%", background: TCOL[i % TCOL.length] }}></div></div><b className="podpts">{p.correct} pts</b></div>)) : <p className="muted">En attente : verrouillez un quiz pour voir les scores.</p>}</div>)}
         {liveTeams !== null && (
           <div className="podium">
@@ -2366,6 +2426,7 @@ const [music, setMusic] = useState(false);
             <button className="btn bilan" onClick={toggleLiveTeams}>{liveTeams === null ? "Concours equipes" : "Masquer concours"}</button>
             <button className="btn bilan" onClick={exportCSV}>Export CSV</button>
             <button className="btn bilan" onClick={exportPDF}>Rapport PDF</button>
+            <button className="btn bilan" onClick={() => setBarHelp(!barHelp)}>{barHelp ? "Masquer l aide" : "Aide"}</button>
             {current.kind === "quiz" && revealed && totalVotes > 0 && (() => {
               const opts = current.options ?? [];
               const nbGood = current.multi ? opts.filter((o) => o.is_correct).length : 1;
@@ -2381,6 +2442,7 @@ const [music, setMusic] = useState(false);
             })()}
           </div>
           <span className="muted small" style={{ whiteSpace: "nowrap", flexShrink: 0 }}>Clavier : Espace = Afficher/Masquer, V = Verrouiller/Ouvrir, M = Musique, P = Pause, fleches = Defile</span>
+
             </>
           )}
         </div>
@@ -2468,6 +2530,8 @@ const [music, setMusic] = useState(false);
       <div className="card">
         <h3>Import en masse</h3>
         <div className="row gap" style={{ marginTop: 6 }}>
+          <button className="btn slim" onClick={copyTemplate}>Copier le gabarit</button>
+          <button className="btn slim" onClick={biblioCSV}>Biblio en CSV</button>
           <button className="btn slim" onClick={() => setImpHelp(!impHelp)}>{impHelp ? "Masquer l aide" : "Aide"}</button>
         </div>
         {impHelp && (
