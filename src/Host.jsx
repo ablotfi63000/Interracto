@@ -1837,7 +1837,10 @@ const [music, setMusic] = useState(false);
 
 
   useEffect(() => {
-    if (!current || current.status !== "open" || paused || cold || advBusy.current) return; if ((online <= 0 || totalVotes < online) && !(playing && remaining === 0)) return;
+    if (!current || current.status !== "open" || paused || cold || advBusy.current) return;
+    const opT = current.opened_at ? new Date(current.opened_at).getTime() : 0;
+    const el = Date.now() - opT;
+    if ((online <= 0 || totalVotes < online || el < 10000) && !(playing && remaining === 0)) return;
     advBusy.current = true;
     if (current && current.kind && String(current.kind).indexOf("quiz") === 0 && dingRef.current !== current.id) {
       dingRef.current = current.id;
@@ -1878,6 +1881,7 @@ const [music, setMusic] = useState(false);
           return;
         }
         if (current && current.status === "closed" && acts.length && acts[acts.length - 1].id === current.id) {
+          await supabase.from("presentations").update({ ended: true }).eq("id", presId);
           await showBoard();
           await showStats();
           setEndRecap(true);
@@ -1905,6 +1909,7 @@ const [music, setMusic] = useState(false);
         setCurrent((c) => (c ? { ...c, status: "open", opened_at: act.opened_at } : c));
       }
       if (act.status === "closed" && acts.length && acts[acts.length - 1].id === current.id) {
+        await supabase.from("presentations").update({ ended: true, defile: false }).eq("id", presId);
         setPlaying(false);
         await showBoard();
         await showStats();
@@ -1930,7 +1935,7 @@ const [music, setMusic] = useState(false);
         await showActivity(pres.current_activity_id);
         return;
       }
-      if (pres.defile) { setPlaying(true); playStart.current = Date.now(); return; }
+      if (pres.defile && !pres.ended) { setPlaying(true); playStart.current = Date.now(); return; }
       if (current) {
         const { data: act } = await supabase.from("activities").select("status, revealed, duration_sec, opened_at").eq("id", current.id).single();
         if (!alive || !act) return;
